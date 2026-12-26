@@ -31,21 +31,26 @@ window.PT = (() => {
   /* ---------- Settings: [key, label, min, max, step, default, format] ---------- */
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
-    7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Speed per bounce', 0, .2, .01, .05, v => '+' + pct(v)]],
+    7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%']],
     8: [['change', 'Change', 1, 5, .1, 2.5, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
       ['rev', 'Revolving', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
       ['n', 'Plus signs', 1, 8, 1, 2, int], ['grow', 'Growth', 0, 20, 1, 5, int]],
-    10: [['rate', 'Frequency', .3, 3, .1, 1, pct], ['size', 'Size', .6, 1.6, .05, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
+    10: [['rate', 'Frequency', .1, 3, .1, .5, pct], ['size', 'Size', .6, 1.6, .05, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
       ['stay', 'Alert stays', .5, 6, .5, 2.5, sec], ['types', 'Types', 1, 5, 1, 5, int], ['vary', 'Variability', 0, 1, .05, .5, pct]],
     11: [['rate', 'Density', .3, 3, .1, 1, pct], ['size', 'Size', .4, 2.5, .1, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
-      ['div', 'Divergence', 0, 1, .05, .15, pct], ['vary', 'Variability', 0, 1, .05, .5, pct]]
+      ['div', 'Divergence', 0, 1, .05, .15, pct], ['vary', 'Variability', 0, 1, .05, .7, pct]]
   };
   const DIFF = { easy: [1, 1, 0], medium: [1.25, 1.4, 0], hard: [1.85, 1, 75] };
   const set = { map: 0, diff: 'easy', inv: false, v: {}, d: {} };
   try { Object.assign(set, JSON.parse(localStorage.getItem('pp-playtest') || '{}')); } catch (e) {}
   if (!CZ.includes(set.map) && !PARAMS[set.map]) set.map = 0;
   if (!set.m) { if (set.v[10]?.types === 4) delete set.v[10].types; set.m = 1; }
+  /* Version 225 changed three defaults: drop saved values that only repeat the old ones. */
+  if (set.m < 2) {
+    [[7, 'boost', .05], [10, 'rate', 1], [11, 'vary', .5]].forEach(([i, k, old]) => ['v', 'd'].forEach(t => { if (set[t][i]?.[k] === old) delete set[t][i][k]; }));
+    set.m = 2;
+  }
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
   const val = k => set.v[set.map]?.[k] ?? set.d[set.map]?.[k] ?? PARAMS[set.map].find(p => p[0] === k)[5];
@@ -117,6 +122,8 @@ window.PT = (() => {
   const time = () => Math.max(0, flown - DIFF[set.diff][2]).toFixed(1);
 
   /* ---------- Shared helpers ---------- */
+  /* The Space power-up shrinks every object to 60%. EX eases from 0 to 1 while it is active. */
+  const shrink = () => 1 - .4 * EX;
   const top = () => Y0() + H * .012, bot = () => Y1() - H * .012;
   const body = () => {
     const c = Math.cos(P.a), s = Math.sin(P.a), k = .85 * P.L;
@@ -147,10 +154,11 @@ window.PT = (() => {
   const dvd = {
     init() { tint(INKS[0]); return { cd: 0, o: [] }; },
     tick(dt) {
-      const n = val('n'), w = H * .46 * val('size'), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
+      const n = val('n'), w = H * .46 * val('size') * shrink(), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
       while (M.o.length < n) { const i = M.o.length; M.o.push({ x: x1 * rand(.55, .8), y: rand(y0, y1 - h), dx: i & 1 ? 1 : -1, dy: Math.random() < .5 ? 1 : -1, c: (i * 2) % INKS.length, f: 0, b: 0, hx: 9, hy: 9 }); }
       M.o.length = n;
       M.o.forEach((o, i) => {
+        if (o.w) { o.x += (o.w - w) / 2; o.y += (o.h - h) / 2; }
         Object.assign(o, { w, h }); o.f -= dt; o.hx += dt; o.hy += dt;
         const q = s * Math.min(1 + o.b * val('boost'), 4);
         o.x += o.dx * dt * q * x1 / 7; o.y += o.dy * dt * q * (y1 - y0) / 4.1;
@@ -197,7 +205,7 @@ window.PT = (() => {
   /* ---------- Doors ---------- */
   const SHUT = '#FF4B5C', OPEN = '#5CE08A', WALL = () => H * .075, SLIDE = .28;
   const slots = p => { const s = (p.B - p.T) / 3; return [0, 1, 2].map(i => ({ y: p.T + s * (i + .5), h: Math.min(H * .175 * p.g + EX * H * .04, s * .44) })); };
-  const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R, p.cy + Math.sin(a) * p.R]; });
+  const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R * shrink(), p.cy + Math.sin(a) * p.R * shrink()]; });
   GENS[8] = p => {
     const len = W * 1.9 * val('room') * bkK(), x = p.x + len, T0 = Y0(), B0 = Y1(), g = val('gap');
     [.5, 1].forEach(k => put(p.x + len * k, T0 + H * rand(0, .012), B0 - H * rand(0, .012), Math.random()));
@@ -354,9 +362,9 @@ window.PT = (() => {
     },
     at(x, y) {
       const s = M.s, u = (x - M.ox) / s, v = (y - M.oy) / s;
-      const f = M.food.find(f => f.t > .5 && PLUS.some(([a, c]) => inRect(u, v, f.x + a, f.y + c, 1, 1)));
+      const f = M.food.find(f => f.t > .5 && PLUS.some(([a, c]) => inRect(f.x + .5 + (u - f.x - .5) / shrink(), f.y + .5 + (v - f.y - .5) / shrink(), f.x + a, f.y + c, 1, 1)));
       if (f) return { food: f, cy: M.oy + (f.y + .5) * s };
-      const b = bodyCells().find(c => inRect(u, v, c[0] + .04, c[1] + .04, .92, .92));
+      const b = bodyCells().find(c => Math.max(Math.abs(u - c[0] - .5), Math.abs(v - c[1] - .5)) < .46 * shrink());
       return b && { cy: M.oy + (b[1] + .5) * s };
     },
     bump(o) {
@@ -371,15 +379,15 @@ window.PT = (() => {
       M.b.splice(Math.max(3, Math.ceil(M.b.length / 2), i)).forEach(c => burst(...cellXY(c[0] + .5, c[1] + .5), ZX[2].b[1], 3, W * .15)); M.tail = null;
     },
     draw() {
-      const z = ZX[2], s = M.s, g = s * .07, cells = bodyCells(), sq = ([x, y], k = 0) => [M.ox + x * s + g + k, M.oy + y * s + g + k, s - g * 2 - k * 2, s - g * 2 - k * 2];
-      const foods = f => { const k = f.t < .5 ? s * .5 * (1 - f.t / .5) : 0; return PLUS.map(([a, c]) => sq([f.x + a, f.y + c], k)); };
+      const z = ZX[2], s = M.s, e = shrink(), g = s * (.5 - .43 * e), cells = bodyCells(), sq = ([x, y], k = 0) => [M.ox + x * s + g + k, M.oy + y * s + g + k, s - g * 2 - k * 2, s - g * 2 - k * 2];
+      const foods = f => { const k = f.t < .5 ? s * .5 * (1 - f.t / .5) : 0; return PLUS.map(([a, c]) => sq([f.x + a * e, f.y + c * e], k * e)); };
       const off = l => l.map(([x, y, w, h]) => [x + H * .008, y + H * .016, w, h]);
       rects(z.sh, off([...cells.map(c => sq(c)), ...M.food.flatMap(foods)]));
       M.food.forEach(f => rects(f.t < .5 ? '#FFFFFF' : FOOD, foods(f)));
-      rects('#FFD9CF', M.food.filter(f => f.t >= .5).map(f => sq([f.x, f.y], s * .22)));
+      rects('#FFD9CF', M.food.filter(f => f.t >= .5).map(f => sq([f.x, f.y], s * .22 * e)));
       rects(z.b[1], cells.slice(1).filter((c, i) => !(i & 1)).map(c => sq(c)));
       rects(z.b[2], cells.slice(1).filter((c, i) => i & 1).map(c => sq(c)));
-      const [x, y, w] = sq(cells[0], -g), [a, b] = M.dir;
+      const [x, y, w] = sq(cells[0], -s * .07 * e), [a, b] = M.dir;
       rects(z.b[0], [[x, y, w, w]]);
       rects(z.rock, [-1, 1].map(k => [x + w * (.5 + a * .2 + (a ? 0 : k * .24) - .1), y + w * (.5 + b * .2 + (b ? 0 : k * .24) - .1), w * .2, w * .2]));
     },
@@ -401,22 +409,32 @@ window.PT = (() => {
   const noteRects = o => {
     if (o.k === 2) return [-1, 0, 1].map(i => [o.x + (1 - o.q) * (i + 1) * o.h * .1, o.y + i * o.h * (.1 + 1.02 * o.q), o.w, o.h]);
     if (o.k === 3) return [[o.x, o.y - o.h * .35 * o.q, o.w * (.34 + .66 * o.q), o.h * (1 + .7 * o.q)]];
-    if (o.k === 4) return [[o.x, o.y - o.h * .7, o.w, o.h * 2.4]];
+    if (o.k === 4) return [[o.x, o.y, o.w, o.h * 2.4]];
     return [[o.x, o.y, o.w, o.h]];
+  };
+  const noteMid = o => { const R = noteRects(o), a = R[0], b = R[R.length - 1]; return [(a[0] + b[0] + b[2]) / 2, (a[1] + b[1] + b[3]) / 2]; };
+  const inNote = (o, x, y) => {
+    const [mx, my] = noteMid(o), k = shrink(), X = mx + (x - mx) / k, Y = my + (y - my) / k;
+    return noteRects(o).some(([a, b, w, h]) => inRect(X, Y, a + o.h * .04, b + o.h * .04, w - o.h * .08, h - o.h * .08));
   };
   const text = () => NOTES[Math.floor(Math.random() * NOTES.length)].concat(ICO[Math.floor(Math.random() * ICO.length)]);
   function notify() {
     const [w, h] = noteSize(), y0 = top() + H * .02, y1 = bot() - H * .02, n = Math.max(2, Math.floor((y1 - y0) / (h * 1.3))), gap = (y1 - y0) / n;
-    const held = M.o.filter(o => o.k === 1).map(o => o.y), kinds = [0, 1, 2, 3, 4].slice(0, val('types')).filter(k => k !== 1 || !held.length);
-    const k = Math.random() < .4 ? 0 : kinds[Math.floor(Math.random() * kinds.length)], tall = k === 2 ? 1.15 : k === 3 ? .4 : k === 4 ? .75 : 0;
-    const lanes = [...Array(n).keys()].map(i => y0 + gap * i + (gap - h) / 2).filter(y => y - h * tall > y0 && y + h * (1 + tall) < y1 && !held.some(q => Math.abs(q - y) < h * (1.1 + tall)));
+    const held = M.o.filter(o => o.k === 1).map(o => o.y), kinds = [0, 1, 2, 3, 4].slice(0, val('types')).filter(k => k !== 1 || !held.length).filter(k => k !== 4 || !M.o.some(o => o.k === 4));
+    const k = Math.random() < .4 ? 0 : kinds[Math.floor(Math.random() * kinds.length)], tall = k === 2 ? 1.15 : k === 3 ? .4 : 0;
+    if (k === 4) {
+      M.o.push({ k, x: VW() * .67, y: -OY() - h * 2.6, w, h, q: 0, t: 0, ty: top() + H * .015, s: [text()] });
+      [587, 587, 784].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
+      return;
+    }
+    const lanes = [...Array(n).keys()].map(i => y0 + gap * i + (gap - h) / 2).filter(y => y - h * tall > y0 && y + h * (1 + tall) < y1 && !held.some(q => Math.abs(q - y) < h * (1.1 + tall)) && (k !== 1 || !M.o.some(o => o.k === 4 && y < o.ty + h * 2.6)));
     const free = lanes.filter(y => !M.last.some(q => Math.abs(q - y) < gap * .5)), pool = free.length ? free : lanes;
     if (!pool.length) return;
     const y = Math.random() < .4 ? pool.reduce((a, b) => Math.abs(b + h / 2 - P.y) < Math.abs(a + h / 2 - P.y) ? b : a) : pool[Math.floor(Math.random() * pool.length)];
     M.last = [y, ...M.last].slice(0, Math.min(2, n - 2));
-    const o = { k, x: VW() + H * .02, y, w, h, q: 0, t: 0, m: 0, v: (1 + val('vary') * rand(-.35, .35)) * (k === 4 ? .7 : 1), tx: VW() * rand(.32, .55), s: [text(), text(), text()] };
+    const o = { k, x: VW() + H * .02, y, w, h, q: 0, t: 0, m: 0, v: 1 + val('vary') * rand(-.35, .35), tx: VW() * rand(.67, .75), s: [text(), text(), text()] };
     M.o.push(o);
-    [[1175, 1175], [880, 1320], [988, 1480], [784, 988], [587, 587, 784]][k].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
+    [[1175, 1175], [880, 1320], [988, 1480], [784, 988]][k].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
   }
   const notes = {
     init: () => ({ cd: 0, o: [], t: .3, last: [] }),
@@ -425,16 +443,17 @@ window.PT = (() => {
       const v = Math.max(speed(), 1) * 1.25 * val('speed');
       M.o.forEach(o => {
         o.t += dt;
+        if (o.k === 4) { o.y += (o.ty - o.y) * (1 - Math.exp(-dt / .3)); return; }
         if (o.k !== 1) { o.x -= v * o.v * dt; if ((o.k === 2 || o.k === 3) && o.x < VW() * .74) o.q = Math.min(1, o.q + dt / .35); return; }
-        if (o.m === 0) { o.x += (o.tx - o.x) * (1 - Math.exp(-dt / .2)); if (o.x - o.tx < H * .01) { o.m = 1; o.t = 0; } }
+        if (o.m === 0) { o.x += (o.tx - o.x) * (1 - Math.exp(-dt / .4)); if (o.x - o.tx < H * .01) { o.m = 1; o.t = 0; } }
         else if (o.m === 1) { if (o.t > val('stay')) { o.m = 2; o.t = 0; } }
         else o.x += W * 3 * o.t * dt;
       });
       M.o = M.o.filter(o => o.x > -o.w * 1.3 && o.x < VW() + H * .1);
     },
-    at: (x, y) => M.o.find(o => noteRects(o).some(([a, b, w, h]) => inRect(x, y, a + h * .04, b + h * .04, w - h * .08, h * .92))),
+    at: (x, y) => M.o.find(o => inNote(o, x, y)),
     pop(o) { noteRects(o).forEach(([x, y, w, h]) => { burst(x + w * .3, y + h / 2, '#FFFFFF', 8, W * .22); burst(x + w * .3, y + h / 2, o.s[0][2], 6, W * .2); }); M.o = M.o.filter(q => q !== o); },
-    bump(o) { push(o.y + o.h / 2, .2); notes.pop(o); },
+    bump(o) { push(noteMid(o)[1], .2); notes.pop(o); },
     blast(X, Y, R) { M.o.filter(o => noteRects(o).some(([x, y, w, h]) => Math.hypot(clamp(X, x, x + w) - X, clamp(Y, y, y + h) - Y) < R)).forEach(notes.pop); },
     draw() {
       const z = ZX[3], round = (x, y, w, h, r, c) => { cx.fillStyle = c; cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fill(); };
@@ -448,8 +467,9 @@ window.PT = (() => {
         cx.textAlign = 'end'; label('now', x + w - p, y + h * .4, h * .18, soft, h * .5); cx.textAlign = 'start';
       };
       cx.save(); cx.textBaseline = 'alphabetic';
-      M.o.forEach(o => {
-        const R = noteRects(o), h = o.h, r = h * .24;
+      [...M.o].sort((a, b) => (a.k === 4) - (b.k === 4)).forEach(o => {
+        const R = noteRects(o), h = o.h, r = h * .24, [mx, my] = noteMid(o), e = shrink();
+        cx.save(); cx.translate(mx, my); cx.scale(e, e); cx.translate(-mx, -my);
         R.forEach(q => round(q[0] + H * .01, q[1] + H * .02, q[2], q[3], r, z.sh));
         if (o.k === 2) [2, 0, 1].forEach(i => { round(...R[i], r, i === 1 ? '#FFFFFF' : MX('#FFFFFF', z.b[1], .6 * (1 - o.q))); if (i === 1 || o.q > .5) row(o.s[i], R[i], z.rock, z.b[3]); });
         else if (o.k === 3) {
@@ -470,6 +490,7 @@ window.PT = (() => {
           const k = o.m === 0 ? 1 : o.m === 1 ? clamp(1 - o.t / val('stay'), 0, 1) : 0;
           round(o.x + h * .2, o.y + h * .87, (o.w - h * .4) * k, h * .055, h * .02, z.b[1]);
         } else { round(...R[0], r, '#FFFFFF'); row(o.s[0], R[0], z.rock, z.b[3]); }
+        cx.restore();
       });
       cx.restore();
     },
@@ -485,13 +506,13 @@ window.PT = (() => {
   /* ---------- Meteor shower ---------- */
   const FALL = .56;
   function launch() {
-    const vy = val('vary'), a = FALL + val('div') * rand(-.6, .6), r = H * .05 * val('size') * (1 + vy * rand(-.55, .7));
+    const vy = val('vary'), a = FALL + val('div') * rand(-.6, .6), q0 = Math.exp(vy * rand(-1.1, .65)), r = H * .05 * val('size') * q0;
     const c = Math.cos(a), s = Math.sin(a), x1 = VW() + r, y0 = -OY() - r, mx = VW() / 2, my = H / 2, span = (VW() * s + H * KV() * c) / 2;
     let pick = 0, best = -1;
     for (let i = 0; i < 8; i++) { const q = rand(-span, span), room = Math.min(9e9, ...M.last.map(l => Math.abs(l[0] - q) - l[1] - r)); if (room > best) { best = room; pick = q; } if (room > P.L * 1.3) break; }
     M.last = [[pick, r], ...M.last].slice(0, 3);
     const qx = mx + pick * s, qy = my + pick * c, t = Math.min((x1 - qx) / c, (qy - y0) / s);
-    const v = Math.max(speed(), W * .1) * 1.35 * val('speed') * (1 + vy * rand(-.35, .4));
+    const v = Math.max(speed(), W * .1) * 1.35 * val('speed') * q0 ** .9; /* small means far away, so it moves more slowly */
     M.o.push({ x: qx + c * t, y: qy - s * t, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
@@ -506,14 +527,14 @@ window.PT = (() => {
         return false;
       });
     },
-    at: (x, y) => M.o.find(o => Math.hypot(x - o.x, y - o.y) < o.r * .9),
+    at: (x, y) => M.o.find(o => Math.hypot(x - o.x, y - o.y) < o.r * .9 * shrink()),
     pop(o) { burst(o.x, o.y, ZX[4].b[1], 12, W * .25); burst(o.x, o.y, ZX[4].b[2], 10, W * .2); M.o = M.o.filter(q => q !== o); },
     bump(o) { push(o.y, .1); meteors.pop(o); },
     blast(X, Y, R) { M.o.filter(o => Math.hypot(o.x - X, o.y - Y) < R + o.r).forEach(meteors.pop); },
     draw() {
       const z = ZX[4];
-      M.o.forEach(o => {
-        const { x, y, r } = o, c = Math.cos(o.a), s = Math.sin(o.a);
+      [...M.o].sort((a, b) => a.r - b.r).forEach(o => {
+        const { x, y } = o, r = o.r * shrink(), c = Math.cos(o.a), s = Math.sin(o.a);
         [[z.b[3], 7.5, .95], [z.b[2], 5, .78], [z.b[1], 3, .56]].forEach(([k, l, w]) => {
           const L = r * l; cx.fillStyle = k; cx.beginPath(); cx.moveTo(x + s * r * w, y + c * r * w); cx.lineTo(x + c * L, y - s * L); cx.lineTo(x - s * r * w, y - c * r * w); cx.fill();
         });
