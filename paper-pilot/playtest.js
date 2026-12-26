@@ -151,7 +151,9 @@ window.PT = (() => {
   };
   /* DVD logo outline, 24 x 24 grid, drawn from x 2 to 21.2 and y 7.5 to 16.5 */
   const LOGO = new Path2D('M11.443 13.76C6.228 13.76 2 14.372 2 15.128S6.228 16.5 11.443 16.5s9.454-.612 9.454-1.368s-4.23-1.372-9.454-1.372m-.334 1.854c-1.2 0-2.158-.207-2.158-.459s.96-.459 2.158-.459s2.15.206 2.15.459s-.958.459-2.15.459M18.765 7.5h-4.088a104 104 0 0 0-1.286 1.557a20 20 0 0 0-1.29 1.743a13 13 0 0 0-.5-1.761s-.123-.36-.51-1.539H3.718l-.256 1.111h2.387c1.242 0 2.001.513 1.789 1.422c-.23.991-1.313 1.413-2.467 1.413h-.432l.555-2.421H3.365l-.819 3.537h2.739c2.062 0 4.018-1.106 4.371-2.529a2.75 2.75 0 0 0-.106-1.3a.4.4 0 0 0-.018-.054c-.008-.009-.017-.072.018-.081c.017-.009.053.027.053.036s.018.045.035.081l1.744 5.032l4.44-5.122l1.879-.014h.458c1.244 0 2.01.513 1.801 1.422c-.229.99-1.32 1.413-2.476 1.413h-.44l.557-2.421h-1.929l-.819 3.537h2.739c2.062 0 4.036-1.106 4.362-2.529S20.844 7.5 18.765 7.5');
+  const scale = (o, sx, sy, xs, ys) => { xs.forEach(k => { if (o[k] != null) o[k] *= sx; }); ys.forEach(k => { if (o[k] != null) o[k] *= sy; }); };
   const dvd = {
+    resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 'w', 'h'])); return M; },
     init() { tint(INKS[0]); return { cd: 0, o: [] }; },
     tick(dt) {
       const n = val('n'), w = H * .46 * val('size') * shrink(), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
@@ -203,7 +205,7 @@ window.PT = (() => {
   };
 
   /* ---------- Doors ---------- */
-  const SHUT = '#FF4B5C', OPEN = '#5CE08A', WALL = () => H * .075, SLIDE = .28;
+  const WALL = () => H * .075, SLIDE = .28;
   const slots = p => { const s = (p.B - p.T) / 3; return [0, 1, 2].map(i => ({ y: p.T + s * (i + .5), h: Math.min(H * .175 * p.g + EX * H * .04, s * .44) })); };
   const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R * shrink(), p.cy + Math.sin(a) * p.R * shrink()]; });
   GENS[8] = p => {
@@ -222,7 +224,7 @@ window.PT = (() => {
   };
   const doors = {
     init: () => ({ cd: 0, p: [] }),
-    resize(sx, sy) { M.p.forEach(p => { p.x *= sx; ['T', 'B', 'cy', 'R'].forEach(k => { if (p[k] != null) p[k] *= sy; }); }); return M; },
+    resize(sx, sy) { M.p.forEach(p => scale(p, sx, sy, ['x'], ['T', 'B', 'cy', 'R'])); return M; },
     tick(dt, d) {
       const per = val('change');
       M.p.forEach(p => {
@@ -250,7 +252,7 @@ window.PT = (() => {
       M.p.forEach(p => {
         if (Math.abs(p.x - X) > R * 1.3) return;
         if (p.rev) { if (!p.br && Math.abs(p.cy - Y) < p.R + R) { p.br = 1; burst(p.x, p.cy, ZX[1].b[1], 26, W * .3, -speed() * .5); } return; }
-        slots(p).forEach((s, i) => { if (!p.br[i] && Math.abs(s.y - Y) < s.h + R * .5) { p.br[i] = 1; burst(p.x, s.y, i === p.shut ? SHUT : OPEN, 16, W * .25, -speed() * .5); } });
+        slots(p).forEach((s, i) => { if (!p.br[i] && Math.abs(s.y - Y) < s.h + R * .5) { p.br[i] = 1; burst(p.x, s.y, ZX[1].b[1], 16, W * .25, -speed() * .5); } });
       });
     },
     draw() {
@@ -262,30 +264,17 @@ window.PT = (() => {
         const solid = p.rev ? [[p.T - e, p.cy - p.R - H * .02], [p.cy + p.R + H * .02, p.B + e]] : [];
         const S = p.rev ? [] : slots(p);
         if (!p.rev) { let y = p.T - e; S.forEach(s => { solid.push([y, s.y - s.h]); y = s.y + s.h; }); solid.push([y, p.B + e]); }
-        const col = S.map((s, i) => p.br[i] ? OPEN : i === p.shut ? SHUT : OPEN);
-        S.forEach((s, i) => {
-          cx.globalAlpha = .16; cx.fillStyle = col[i]; cx.beginPath();
-          cx.moveTo(p.x, s.y - s.h); cx.lineTo(p.x - H * .5, s.y - s.h * 1.25); cx.lineTo(p.x - H * .5, s.y + s.h * 1.25); cx.lineTo(p.x, s.y + s.h); cx.fill(); cx.globalAlpha = 1;
-        });
         S.forEach((s, i) => {
           if (p.br[i] || p.o[i] >= 1) return;
           const q = p.o[i] * s.h, a = p.x + w * .2, b = w * .6;
           [[s.y - s.h - q, -1], [s.y + q, 1]].forEach(([y, m]) => {
             rects(z.rock, [[a, y, b, s.h]]); rects(z.b[0], [[a + b * .14, y + H * .004, b * .72, s.h - H * .008]]);
-            rects(SHUT, [[a + b * .14, m < 0 ? y + s.h - H * .022 : y + H * .004, b * .72, H * .018]]);
+            rects(z.b[1], [[a + b * .14, m < 0 ? y + s.h - H * .022 : y + H * .004, b * .72, H * .018]]);
           });
         });
         rects(z.b[3], solid.map(([a, b]) => [p.x, a, w, b - a]));
         rects(z.b[2], solid.map(([a, b]) => [p.x, a, w * .3, b - a]));
-        S.forEach((s, i) => {
-          rects(z.rock, [[p.x - w * .18, s.y - s.h - H * .062, w * 1.36, H * .05]]);
-          rects(col[i], [[p.x, s.y - s.h - H * .05, w, H * .026]]);
-        });
         if (!p.rev) return;
-        [[-1, p.dir > 0], [1, p.dir < 0]].forEach(([m, ok]) => {
-          cx.globalAlpha = .18; cx.fillStyle = ok ? OPEN : SHUT; cx.beginPath(); cx.arc(c, p.cy, p.R, m < 0 ? Math.PI : 0, m < 0 ? TAU : Math.PI); cx.fill(); cx.globalAlpha = 1;
-          rects(ok ? OPEN : SHUT, [[p.x, m < 0 ? p.cy - p.R - H * .05 : p.cy + p.R + H * .024, w, H * .026]]);
-        });
         if (!p.br) {
           const L = wings(p);
           [[z.rock, H * .045], [z.b[1], H * .026]].forEach(([k, lw]) => { cx.strokeStyle = k; cx.lineWidth = lw; cx.beginPath(); L.forEach(q => { cx.moveTo(q[0], q[1]); cx.lineTo(q[2], q[3]); }); cx.stroke(); });
@@ -340,10 +329,22 @@ window.PT = (() => {
     M.grow += Math.min(val('grow'), Math.max(0, Math.floor(M.cols * M.rows * .18) - M.b.length - M.grow));
     burst(x, y, FOOD, 14, W * .16); music.ping(392, 784, .1, .04);
   }
+  const grid = () => {
+    const s = H * .052 * val('size'), cols = Math.floor(VW() / s), rows = Math.floor((bot() - top()) / s);
+    return { s, cols, rows, ox: (VW() - cols * s) / 2, oy: (top() + bot() - rows * s) / 2 };
+  };
   const snake = {
+    /* Same snake on the new grid: the head keeps its place on the screen and the body follows it. */
+    resize() {
+      const g = grid(), kx = g.cols / M.cols, ky = g.rows / M.rows, [hx, hy] = M.b[0];
+      const dx = clamp(Math.round(hx * kx), 0, g.cols - 1) - hx, dy = clamp(Math.round(hy * ky), 0, g.rows - 1) - hy, move = ([x, y]) => [x + dx, y + dy];
+      M.b = M.b.map(move); if (M.tail) M.tail = move(M.tail);
+      M.food.forEach(f => { f.x = clamp(Math.round(f.x * kx), 2, g.cols - 3); f.y = clamp(Math.round(f.y * ky), 1, g.rows - 2); });
+      return Object.assign(M, g);
+    },
     init() {
-      const s = H * .052 * val('size'), cols = Math.floor(VW() / s), rows = Math.floor((bot() - top()) / s);
-      const m = { cd: 0, size: val('size'), len: val('len'), s, cols, rows, ox: (VW() - cols * s) / 2, oy: (top() + bot() - rows * s) / 2, dir: [-1, 0], f: 1, grow: 0, tail: null, food: [], born: 0, b: [] };
+      const g = grid(), { cols, rows } = g;
+      const m = { cd: 0, size: val('size'), len: val('len'), ...g, dir: [-1, 0], f: 1, grow: 0, tail: null, food: [], born: 0, b: [] };
       const y = Math.floor(rows / 2), x = Math.floor(cols * .72);
       let cxx = x, cy = y, dx = 1;
       for (let i = 0; i < val('len'); i++) { m.b.push([cxx, cy]); if (cxx + dx >= cols - 1 || cxx + dx < x && dx < 0) { cy++; dx = -dx; if (cy >= rows) break; } else cxx += dx; }
@@ -431,12 +432,13 @@ window.PT = (() => {
     if (!pool.length) return false;
     const y = Math.random() < .4 ? pool.reduce((a, b) => Math.abs(b + h / 2 - P.y) < Math.abs(a + h / 2 - P.y) ? b : a) : pool[Math.floor(Math.random() * pool.length)];
     M.last = [y, ...M.last].slice(0, Math.min(2, n - 2));
-    const o = { k, x: VW() + H * .02, y, w, h, q: 0, t: 0, m: 0, v: 1 + val('vary') * rand(-.35, .35), tx: VW() * rand(.67, .75), s: [text(), text(), text()] };
+    const o = { k, x: VW() + H * .02, y, w, h, q: 0, t: 0, m: 0, v: 1 + val('vary') * rand(-.35, .35), tx: VW() * rand(.58, .62) - w / 2, s: [text(), text(), text()] };
     M.o.push(o);
     [[1175, 1175], [880, 1320], [988, 1480], [784, 988]][k].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
     return true;
   }
   const notes = {
+    resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x', 'tx'], ['y', 'w', 'h', 'ty'])); M.last = M.last.map(y => y * sy); return M; },
     init: () => ({ cd: 0, o: [], t: .3, last: [], rare: { 2: rareWait(2) * .5, 4: rareWait(4) * .5 } }),
     tick(dt) {
       [2, 4].forEach(k => {
@@ -475,14 +477,10 @@ window.PT = (() => {
         const R = noteRects(o), h = o.h, r = h * .24, [mx, my] = noteMid(o), e = shrink();
         cx.save(); cx.translate(mx, my); cx.scale(e, e); cx.translate(-mx, -my);
         if (o.k === 2 && o.q < 1) {
-          const on = Math.floor(o.t * 6) & 1, [x, y, w] = R[1], c = x + w / 2;
-          cx.strokeStyle = cx.fillStyle = '#FFD400'; cx.lineWidth = H * .006; cx.lineJoin = 'round';
-          [-1, 1].forEach(d => {
-            const Y = o.y + d * h * 1.12, m = Y + h / 2;
-            cx.globalAlpha = on ? .3 : .14; cx.beginPath(); cx.roundRect(o.x, Y, w, h, r); cx.fill();
-            cx.globalAlpha = 1; cx.setLineDash([H * .02, H * .014]); cx.stroke(); cx.setLineDash([]);
-            [-1, 0, 1].forEach(i => { const X = c + i * h * .8, a = h * .16, p = m + d * (on ? h * .06 : -h * .06); cx.beginPath(); cx.moveTo(X - a, p - d * a * .6); cx.lineTo(X, p + d * a * .6); cx.lineTo(X + a, p - d * a * .6); cx.lineWidth = H * .012; cx.stroke(); cx.lineWidth = H * .006; });
-          });
+          const [x, y, w] = R[1], c = x + w / 2, a = h * .13, q = h * .05 * Math.sin(o.t * 5);
+          cx.strokeStyle = '#FFFFFF'; cx.globalAlpha = .7 * (1 - o.q); cx.lineWidth = H * .006; cx.lineCap = cx.lineJoin = 'round'; cx.beginPath();
+          [[y - h * .32 - q, -1], [y + h * 1.32 + q, 1]].forEach(([Y, d]) => { cx.moveTo(c - a, Y - d * a * .5); cx.lineTo(c, Y + d * a * .5); cx.lineTo(c + a, Y - d * a * .5); });
+          cx.stroke(); cx.globalAlpha = 1;
         }
         if (o.k === 2) [2, 0, 1].forEach(i => { round(...R[i], r, i === 1 ? '#FFFFFF' : MX('#FFFFFF', z.b[1], .6 * (1 - o.q))); if (i === 1 || o.q > .5) row(o.s[i], R[i], z.rock, z.b[3]); });
         else if (o.k === 3) {
@@ -529,6 +527,7 @@ window.PT = (() => {
     M.o.push({ x: qx + c * t, y: qy - s * t, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
+    resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x', 'vx', 'vy'], ['y', 'r'])); M.last = M.last.map(l => l.map(v => v * sy)); return M; },
     init: () => ({ cd: 0, o: [], t: 0, last: [] }),
     tick(dt) {
       if ((M.t -= dt) <= 0) { launch(); M.t = .4 / val('rate') / pace(.35) * (1 + val('vary') * rand(-.8, .8)); }
