@@ -275,7 +275,6 @@ window.PT = (() => {
             rects(SHUT, [[a + b * .14, m < 0 ? y + s.h - H * .022 : y + H * .004, b * .72, H * .018]]);
           });
         });
-        rects(z.sh, solid.map(([a, b]) => [p.x + H * .012, a, w, b - a + H * .02]));
         rects(z.b[3], solid.map(([a, b]) => [p.x, a, w, b - a]));
         rects(z.b[2], solid.map(([a, b]) => [p.x, a, w * .3, b - a]));
         S.forEach((s, i) => {
@@ -381,8 +380,6 @@ window.PT = (() => {
     draw() {
       const z = ZX[2], s = M.s, e = shrink(), g = s * (.5 - .43 * e), cells = bodyCells(), sq = ([x, y], k = 0) => [M.ox + x * s + g + k, M.oy + y * s + g + k, s - g * 2 - k * 2, s - g * 2 - k * 2];
       const foods = f => { const k = f.t < .5 ? s * .5 * (1 - f.t / .5) : 0; return PLUS.map(([a, c]) => sq([f.x + a * e, f.y + c * e], k * e)); };
-      const off = l => l.map(([x, y, w, h]) => [x + H * .008, y + H * .016, w, h]);
-      rects(z.sh, off([...cells.map(c => sq(c)), ...M.food.flatMap(foods)]));
       M.food.forEach(f => rects(f.t < .5 ? '#FFFFFF' : FOOD, foods(f)));
       rects('#FFD9CF', M.food.filter(f => f.t >= .5).map(f => sq([f.x, f.y], s * .22 * e)));
       rects(z.b[1], cells.slice(1).filter((c, i) => !(i & 1)).map(c => sq(c)));
@@ -418,33 +415,40 @@ window.PT = (() => {
     return noteRects(o).some(([a, b, w, h]) => inRect(X, Y, a + o.h * .04, b + o.h * .04, w - o.h * .08, h - o.h * .08));
   };
   const text = () => NOTES[Math.floor(Math.random() * NOTES.length)].concat(ICO[Math.floor(Math.random() * ICO.length)]);
-  function notify() {
+  /* The triple (2) and the system update (4) are rare. Each has its own clock, in seconds. */
+  const RARE = { 2: [20, 32], 4: [40, 60] }, rareWait = k => rand(...RARE[k]) / Math.sqrt(val('rate') * 2);
+  function notify(rare) {
     const [w, h] = noteSize(), y0 = top() + H * .02, y1 = bot() - H * .02, n = Math.max(2, Math.floor((y1 - y0) / (h * 1.3))), gap = (y1 - y0) / n;
-    const held = M.o.filter(o => o.k === 1).map(o => o.y), kinds = [0, 1, 2, 3, 4].slice(0, val('types')).filter(k => k !== 1 || !held.length).filter(k => k !== 4 || !M.o.some(o => o.k === 4));
-    const k = Math.random() < .4 ? 0 : kinds[Math.floor(Math.random() * kinds.length)], tall = k === 2 ? 1.15 : k === 3 ? .4 : 0;
+    const held = M.o.filter(o => o.k === 1).map(o => o.y), kinds = [0, 1, 3].filter(k => k < val('types') && (k !== 1 || !held.length));
+    const k = rare ?? (Math.random() < .4 ? 0 : kinds[Math.floor(Math.random() * kinds.length)]), tall = k === 2 ? 1.15 : k === 3 ? .4 : 0;
     if (k === 4) {
-      M.o.push({ k, x: VW() * .67, y: -OY() - h * 2.6, w, h, q: 0, t: 0, ty: top() + H * .015, s: [text()] });
+      M.o.push({ k, x: (VW() - w) / 2, y: -OY() - h * 2.6, w, h, q: 0, t: 0, ty: top() + H * .015, s: [text()] });
       [587, 587, 784].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
-      return;
+      return true;
     }
     const lanes = [...Array(n).keys()].map(i => y0 + gap * i + (gap - h) / 2).filter(y => y - h * tall > y0 && y + h * (1 + tall) < y1 && !held.some(q => Math.abs(q - y) < h * (1.1 + tall)) && (k !== 1 || !M.o.some(o => o.k === 4 && y < o.ty + h * 2.6)));
     const free = lanes.filter(y => !M.last.some(q => Math.abs(q - y) < gap * .5)), pool = free.length ? free : lanes;
-    if (!pool.length) return;
+    if (!pool.length) return false;
     const y = Math.random() < .4 ? pool.reduce((a, b) => Math.abs(b + h / 2 - P.y) < Math.abs(a + h / 2 - P.y) ? b : a) : pool[Math.floor(Math.random() * pool.length)];
     M.last = [y, ...M.last].slice(0, Math.min(2, n - 2));
     const o = { k, x: VW() + H * .02, y, w, h, q: 0, t: 0, m: 0, v: 1 + val('vary') * rand(-.35, .35), tx: VW() * rand(.67, .75), s: [text(), text(), text()] };
     M.o.push(o);
     [[1175, 1175], [880, 1320], [988, 1480], [784, 988]][k].forEach((f, i) => setTimeout(() => music.ping(f, f, .11, .022), i * 90));
+    return true;
   }
   const notes = {
-    init: () => ({ cd: 0, o: [], t: .3, last: [] }),
+    init: () => ({ cd: 0, o: [], t: .3, last: [], rare: { 2: rareWait(2) * .5, 4: rareWait(4) * .5 } }),
     tick(dt) {
+      [2, 4].forEach(k => {
+        if (k >= val('types') || M.o.some(o => o.k === k)) return;
+        if ((M.rare[k] -= dt) <= 0) M.rare[k] = notify(k) ? rareWait(k) : 1;
+      });
       if ((M.t -= dt) <= 0) { notify(); M.t = 1.3 / val('rate') / pace(.5) * (1 + val('vary') * rand(-.6, .6)); }
       const v = Math.max(speed(), 1) * 1.25 * val('speed');
       M.o.forEach(o => {
         o.t += dt;
-        if (o.k === 4) { o.y += (o.ty - o.y) * (1 - Math.exp(-dt / .3)); return; }
-        if (o.k !== 1) { o.x -= v * o.v * dt; if ((o.k === 2 || o.k === 3) && o.x < VW() * .74) o.q = Math.min(1, o.q + dt / .35); return; }
+        if (o.k === 4) { o.x = (VW() - o.w) / 2; o.y += (o.ty - o.y) * (1 - Math.exp(-dt / .5)); return; }
+        if (o.k !== 1) { o.x -= v * o.v * dt; if ((o.k === 2 || o.k === 3) && o.x < VW() * (o.k === 2 ? .7 : .74)) o.q = Math.min(1, o.q + dt / (o.k === 2 ? .5 : .35)); return; }
         if (o.m === 0) { o.x += (o.tx - o.x) * (1 - Math.exp(-dt / .4)); if (o.x - o.tx < H * .01) { o.m = 1; o.t = 0; } }
         else if (o.m === 1) { if (o.t > val('stay')) { o.m = 2; o.t = 0; } }
         else o.x += W * 3 * o.t * dt;
@@ -470,7 +474,16 @@ window.PT = (() => {
       [...M.o].sort((a, b) => (a.k === 4) - (b.k === 4)).forEach(o => {
         const R = noteRects(o), h = o.h, r = h * .24, [mx, my] = noteMid(o), e = shrink();
         cx.save(); cx.translate(mx, my); cx.scale(e, e); cx.translate(-mx, -my);
-        R.forEach(q => round(q[0] + H * .01, q[1] + H * .02, q[2], q[3], r, z.sh));
+        if (o.k === 2 && o.q < 1) {
+          const on = Math.floor(o.t * 6) & 1, [x, y, w] = R[1], c = x + w / 2;
+          cx.strokeStyle = cx.fillStyle = '#FFD400'; cx.lineWidth = H * .006; cx.lineJoin = 'round';
+          [-1, 1].forEach(d => {
+            const Y = o.y + d * h * 1.12, m = Y + h / 2;
+            cx.globalAlpha = on ? .3 : .14; cx.beginPath(); cx.roundRect(o.x, Y, w, h, r); cx.fill();
+            cx.globalAlpha = 1; cx.setLineDash([H * .02, H * .014]); cx.stroke(); cx.setLineDash([]);
+            [-1, 0, 1].forEach(i => { const X = c + i * h * .8, a = h * .16, p = m + d * (on ? h * .06 : -h * .06); cx.beginPath(); cx.moveTo(X - a, p - d * a * .6); cx.lineTo(X, p + d * a * .6); cx.lineTo(X + a, p - d * a * .6); cx.lineWidth = H * .012; cx.stroke(); cx.lineWidth = H * .006; });
+          });
+        }
         if (o.k === 2) [2, 0, 1].forEach(i => { round(...R[i], r, i === 1 ? '#FFFFFF' : MX('#FFFFFF', z.b[1], .6 * (1 - o.q))); if (i === 1 || o.q > .5) row(o.s[i], R[i], z.rock, z.b[3]); });
         else if (o.k === 3) {
           const [x, y, w, t] = R[0], c = o.s[0][2];
@@ -512,7 +525,7 @@ window.PT = (() => {
     for (let i = 0; i < 8; i++) { const q = rand(-span, span), room = Math.min(9e9, ...M.last.map(l => Math.abs(l[0] - q) - l[1] - r)); if (room > best) { best = room; pick = q; } if (room > P.L * 1.3) break; }
     M.last = [[pick, r], ...M.last].slice(0, 3);
     const qx = mx + pick * s, qy = my + pick * c, t = Math.min((x1 - qx) / c, (qy - y0) / s);
-    const v = Math.max(speed(), W * .1) * 1.35 * val('speed') * q0 ** .9; /* small means far away, so it moves more slowly */
+    const v = Math.max(speed(), W * .1) * 1.65 * val('speed') * (.6 + .4 * q0); /* small means far away, so it moves more slowly, but always faster than the cave, or it seems to drift off its tail */
     M.o.push({ x: qx + c * t, y: qy - s * t, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
