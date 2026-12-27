@@ -31,7 +31,7 @@ window.PT = (() => {
   /* ---------- Settings: [key, label, min, max, step, default, format] ---------- */
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
-    7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%']],
+    7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2.5, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
       ['rev', 'Revolving', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
@@ -54,7 +54,8 @@ window.PT = (() => {
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
   const val = k => set.v[set.map]?.[k] ?? set.d[set.map]?.[k] ?? PARAMS[set.map].find(p => p[0] === k)[5];
-  const pace = e => clamp(boost, .7, 4) ** e;
+  /* DK is the total slowdown from Decel power-ups. With it, objects slow down by the same percentage as the cave. */
+  const pace = e => clamp(boost, .7, 4) ** e, move = e => pace(e) * DK ** (1 - e);
 
   /* ---------- Settings panel ---------- */
   const box = $('ptBox'), inv = $('ptInv'), saveBox = $('ptSave');
@@ -154,16 +155,30 @@ window.PT = (() => {
   const scale = (o, sx, sy, xs, ys) => { xs.forEach(k => { if (o[k] != null) o[k] *= sx; }); ys.forEach(k => { if (o[k] != null) o[k] *= sy; }); };
   const dvd = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 'w', 'h'])); return M; },
-    init() { tint(INKS[0]); return { cd: 0, o: [] }; },
+    init() { tint(INKS[0]); return { cd: 0, o: [], n: 0, t: 0, s: 0 }; },
+    /* A new logo splits off the one farthest from the plane. With no logo left, it appears at a random place away from the plane. */
+    add(split) {
+      const far = o => Math.hypot(o.x + (o.w || 0) / 2 - P.x, o.y + (o.h || 0) / 2 - P.y), p = split && M.o.length ? M.o.reduce((a, b) => far(b) > far(a) ? b : a) : null;
+      const c = p ? (p.c + 1 + Math.floor(Math.random() * (INKS.length - 1))) % INKS.length : (M.o.length * 2) % INKS.length;
+      if (p) { M.o.push({ ...p, dx: -p.dx, dy: -p.dy, u: rand(.75, 1.2), v: rand(.75, 1.2), c, f: .25, hx: 9, hy: 9 }); p.f = .25; }
+      else {
+        const o = { dx: Math.random() < .5 ? 1 : -1, dy: Math.random() < .5 ? 1 : -1, c, f: split ? .25 : 0, b: 0, u: 1, v: 1, hx: 9, hy: 9 };
+        let i = 0; do { o.x = VW() * rand(.1, .8); o.y = rand(top(), bot() - H * .2); } while (i++ < 40 && (far(o) < H * .7 || o.x < P.x + H * .5 && P.x < VW() * .5));
+        if (!M.o.length) { M.s = split ? .2 : 0; tint(INKS[c]); }
+        M.o.push(o);
+      }
+      if (split) music.ping(440, 880, .1, .04);
+    },
     tick(dt) {
-      const n = val('n'), w = H * .46 * val('size') * shrink() / Math.sqrt(n), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
-      while (M.o.length < n) { const i = M.o.length; M.o.push({ x: x1 * rand(.55, .8), y: rand(y0, y1 - h), dx: i & 1 ? 1 : -1, dy: Math.random() < .5 ? 1 : -1, c: (i * 2) % INKS.length, f: 0, b: 0, hx: 9, hy: 9 }); }
-      M.o.length = n;
+      if (M.n !== val('n')) { const first = !M.n; while (M.o.length < val('n')) dvd.add(!first); M.o.length = M.n = val('n'); }
+      if ((M.t += dt) >= val('every')) { M.t = 0; dvd.add(true); }
+      const goal = 1 / Math.sqrt(M.o.length || 1); M.s = M.s ? M.s + (goal - M.s) * (1 - Math.exp(-dt / .12)) : goal;
+      const w = H * .46 * val('size') * shrink() * M.s, h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * move(.6);
       M.o.forEach((o, i) => {
         if (o.w) { o.x += (o.w - w) / 2; o.y += (o.h - h) / 2; }
         Object.assign(o, { w, h }); o.f -= dt; o.hx += dt; o.hy += dt;
         const q = s * Math.min(1 + o.b * val('boost'), 4);
-        o.x += o.dx * dt * q * x1 / 7; o.y += o.dy * dt * q * (y1 - y0) / 4.1;
+        o.x += o.dx * o.u * dt * q * x1 / 7; o.y += o.dy * o.v * dt * q * (y1 - y0) / 4.1;
         let k = 0;
         if (o.x < 0 && o.dx < 0 || o.x + w > x1 && o.dx > 0) { o.dx *= -1; o.hx = 0; k = 1; }
         if (o.y < y0 && o.dy < 0 || o.y + h > y1 && o.dy > 0) { o.dy *= -1; o.hy = 0; k = 1; }
@@ -180,13 +195,10 @@ window.PT = (() => {
       });
     },
     at: (x, y) => M.o.find(o => o.w && inRect(x, y, o.x + o.w * .05, o.y + o.h * .05, o.w * .9, o.h * .9)),
-    bump(o) { push(o.y + o.h / 2); },
+    pop(o) { burst(o.x + o.w / 2, o.y + o.h / 2, INKS[o.c], 26, W * .28); burst(o.x + o.w / 2, o.y + o.h / 2, '#FFFFFF', 10, W * .22); M.o = M.o.filter(q => q !== o); },
+    bump(o) { push(o.y + o.h / 2); dvd.pop(o); },
     blast(X, Y, R) {
-      M.o.forEach(o => {
-        const x = o.x + o.w / 2, y = o.y + o.h / 2;
-        if (Math.hypot(x - X, y - Y) > R + o.w * .4) return;
-        o.dx = x < X ? -1 : 1; o.dy = y < Y ? -1 : 1; o.f = .3; burst(x, y, INKS[o.c], 18, W * .25);
-      });
+      M.o.filter(o => o.w && Math.hypot(clamp(X, o.x, o.x + o.w) - X, clamp(Y, o.y, o.y + o.h) - Y) < R).forEach(dvd.pop);
     },
     draw() {
       M.o.forEach(o => {
@@ -230,8 +242,8 @@ window.PT = (() => {
       M.p.forEach(p => {
         p.x -= d;
         if (p.rev) { p.a += p.dir * d / p.R * .7; return; }
-        if ((p.t += dt) > per * p.k) { p.t = 0; p.shut = (p.shut + p.dir + 3) % 3; if (p.x > P.x && p.x < VW()) music.ping(180, 120, .08, .04); }
-        p.o = p.o.map((o, i) => clamp(o + (i === p.shut && !p.br[i] ? -1 : 1) * dt / SLIDE, 0, 1));
+        if ((p.t += dt * DK) > per * p.k) { p.t = 0; p.shut = (p.shut + p.dir + 3) % 3; if (p.x > P.x && p.x < VW()) music.ping(180, 120, .08, .04); }
+        p.o = p.o.map((o, i) => clamp(o + (i === p.shut && !p.br[i] ? -1 : 1) * dt * DK / SLIDE, 0, 1));
       });
       M.p = M.p.filter(p => p.x > -H);
     },
@@ -356,7 +368,7 @@ window.PT = (() => {
       M.food.forEach(f => f.t += dt);
       M.wait = (M.wait || 0) - dt;
       if (M.food.length < val('n') && M.wait <= 0) { addPlus(); M.wait = ++M.born < val('n') ? .3 : 6.6 / val('n'); }
-      M.f += dt * .5 * val('speed') * pace(.5) * H / M.s;
+      M.f += dt * .5 * val('speed') * move(.5) * H / M.s;
       let n = 0; while (M.f >= 1 && n++ < 6) { M.f -= 1; step(); }
       M.f = Math.min(M.f, 1);
     },
@@ -446,14 +458,14 @@ window.PT = (() => {
         if ((M.rare[k] -= dt) <= 0) M.rare[k] = notify(k) ? rareWait(k) : 1;
       });
       if ((M.t -= dt) <= 0) { notify(); M.t = 1.3 / val('rate') / pace(.5) * (1 + val('vary') * rand(-.6, .6)); }
-      const v = Math.max(speed(), 1) * 1.25 * val('speed');
+      const v = Math.max(speed(), 1) * 1.25 * val('speed'), dk = dt * DK;
       M.o.forEach(o => {
         o.t += dt;
-        if (o.k === 4) { o.x = (VW() - o.w) / 2; o.y += (o.ty - o.y) * (1 - Math.exp(-dt / .5)); return; }
-        if (o.k !== 1) { o.x -= v * o.v * dt; if ((o.k === 2 || o.k === 3) && o.x < VW() * (o.k === 2 ? .7 : .74)) o.q = Math.min(1, o.q + dt / (o.k === 2 ? .5 : .35)); return; }
-        if (o.m === 0) { o.x += (o.tx - o.x) * (1 - Math.exp(-dt / .4)); if (o.x - o.tx < H * .01) { o.m = 1; o.t = 0; } }
+        if (o.k === 4) { o.x = (VW() - o.w) / 2; o.y += (o.ty - o.y) * (1 - Math.exp(-dk / .5)); return; }
+        if (o.k !== 1) { o.x -= v * o.v * dt; if ((o.k === 2 || o.k === 3) && o.x < VW() * (o.k === 2 ? .7 : .74)) o.q = Math.min(1, o.q + dk / (o.k === 2 ? .5 : .35)); return; }
+        if (o.m === 0) { o.x += (o.tx - o.x) * (1 - Math.exp(-dk / .4)); if (o.x - o.tx < H * .01) { o.m = 1; o.t = 0; } }
         else if (o.m === 1) { if (o.t > val('stay')) { o.m = 2; o.t = 0; } }
-        else o.x += W * 3 * o.t * dt;
+        else o.x += W * 3 * o.t * dk;
       });
       M.o = M.o.filter(o => o.x > -o.w * 1.3 && o.x < VW() + H * .1);
     },
@@ -524,14 +536,14 @@ window.PT = (() => {
     M.last = [[pick, r], ...M.last].slice(0, 3);
     const qx = mx + pick * s, qy = my + pick * c, t = Math.min((x1 - qx) / c, (qy - y0) / s);
     const v = Math.max(speed(), W * .1) * 1.65 * val('speed') * (.6 + .4 * q0); /* small means far away, so it moves more slowly, but always faster than the cave, or it seems to drift off its tail */
-    M.o.push({ x: qx + c * t, y: qy - s * t, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
+    M.o.push({ x: qx + c * t, y: qy - s * t, k: DK, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x', 'vx', 'vy'], ['y', 'r'])); M.last = M.last.map(l => l.map(v => v * sy)); return M; },
     init: () => ({ cd: 0, o: [], t: 0, last: [] }),
     tick(dt) {
       if ((M.t -= dt) <= 0) { launch(); M.t = .4 / val('rate') / pace(.35) * (1 + val('vary') * rand(-.8, .8)); }
-      M.o.forEach(o => { o.x += o.vx * dt; o.y += o.vy * dt; o.w += o.wv * dt; });
+      M.o.forEach(o => { const d = dt * DK / o.k; o.x += o.vx * d; o.y += o.vy * d; o.w += o.wv * d; });
       M.o = M.o.filter(o => {
         if (o.x < -o.r * 5) return false;
         if (o.y + o.r * .5 < caveAt(o.x).b) return o.y < H + OY() + o.r;
