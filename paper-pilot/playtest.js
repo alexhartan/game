@@ -53,7 +53,10 @@ window.PT = (() => {
   }
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
-  const val = k => set.v[set.map]?.[k] ?? set.d[set.map]?.[k] ?? PARAMS[set.map].find(p => p[0] === k)[5];
+  /* `run` is the map whose code is running now. Record uses the saved defaults, Playtest also uses the live sliders. */
+  let run = 0;
+  const val = k => { const i = run || set.map; return (game === 'playtest' ? set.v[i]?.[k] : undefined) ?? set.d[i]?.[k] ?? PARAMS[i].find(p => p[0] === k)[5]; };
+  const as = (i, fn) => { const r = run; run = i; try { return fn(maps[i]); } finally { run = r; } };
   /* DK is the total slowdown from Decel power-ups. With it, objects slow down by the same percentage as the cave. */
   const pace = e => clamp(boost, .7, 4) ** e, move = e => pace(e) * DK ** (1 - e);
 
@@ -222,7 +225,7 @@ window.PT = (() => {
   const WALL = () => H * .075, SLIDE = .28;
   const slots = p => { const s = (p.B - p.T) / 3; return [0, 1, 2].map(i => ({ y: p.T + s * (i + .5), h: Math.min(H * .175 * p.g + EX * H * .04, s * .44) })); };
   const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R * shrink(), p.cy + Math.sin(a) * p.R * shrink()]; });
-  GENS[8] = p => {
+  GENS[8] = p => as(8, () => {
     const len = W * 1.9 * val('room') * bkK(), x = p.x + len, T0 = Y0(), B0 = Y1(), g = val('gap');
     [.5, 1].forEach(k => put(p.x + len * k, T0 + H * rand(0, .012), B0 - H * rand(0, .012), Math.random()));
     const q = { x, T: T0 - H * .02, B: B0 + H * .02, g };
@@ -233,9 +236,9 @@ window.PT = (() => {
       const shut = Math.floor(Math.random() * 3);
       Object.assign(q, { shut, dir: Math.random() < .5 ? 1 : -1, t: rand(0, 1.5), k: rand(.8, 1.2), o: [0, 1, 2].map(i => i === shut ? 0 : 1), br: [0, 0, 0] });
     }
-    M.p.push(q);
+    (MN || M).p.push(q);
     drop(p.x + len * .15, p.x + len * .8);
-  };
+  });
   const doors = {
     init: () => ({ cd: 0, p: [] }),
     resize(sx, sy) { M.p.forEach(p => scale(p, sx, sy, ['x'], ['T', 'B', 'cy', 'R'])); return M; },
@@ -344,8 +347,8 @@ window.PT = (() => {
     burst(x, y, FOOD, 14, W * .16); music.ping(392, 784, .1, .04);
   }
   const grid = () => {
-    const s = H * .052 * val('size'), cols = Math.floor(VW() / s), rows = Math.floor((bot() - top()) / s);
-    return { s, cols, rows, ox: (VW() - cols * s) / 2, oy: (top() + bot() - rows * s) / 2 };
+    const s = H * .052 * val('size'), V = W * VB * clamp((cfg.view || 1) * ZG, .5, 2), cols = Math.floor(V / s), rows = Math.floor((bot() - top()) / s);
+    return { s, cols, rows, ox: (V - cols * s) / 2, oy: (top() + bot() - rows * s) / 2 };
   };
   const snake = {
     /* Same snake on the new grid: the head keeps its place on the screen and the body follows it. */
@@ -579,14 +582,62 @@ window.PT = (() => {
 
   /* ---------- Hooks used by the main game ---------- */
   const maps = { 7: dvd, 8: doors, 9: snake, 10: notes, 11: meteors };
-  let hitO = null;
+  let hitO = null, hitS = null;
+  /* In Record, two maps can be on screen during a change: M is the current one, MN is the next one (Doors only, its walls come with the cave).
+     The other maps start when the change is over. use() runs one map with its own state, settings and cave height. */
+  const use = (st, fn) => {
+    const m = M, z = ZG;
+    M = st; ZG = st.zg;
+    const r = as(st.i, fn), out = M;
+    if (out !== st) { out.i = st.i; out.zg = st.zg; if (MN === st) MN = out; }
+    M = m === st ? out : m; ZG = z;
+    return r;
+  };
+  const live = () => [M, MN].filter(Boolean);
+  const leaving = st => Z.n && st.i !== gz;
+  const edge = y => Z.x + H * KV() * .2 * (1 - 2 * (y + OY()) / (H + 2 * OY()));
+  const find = (x, y) => {
+    for (const st of live()) {
+      if (leaving(st) && x > edge(y)) continue;
+      const o = use(st, m => m.at(x, y));
+      if (o) { hitO = o; hitS = st; return true; }
+    }
+    return false;
+  };
+  const make = i => { const m = as(i, q => q.init()); m.i = i; m.zg = ZG; return m; };
+  const zoom = i => i === 8 ? as(8, () => val('zoom')) : 1;
   return {
-    set, maps, start, time, paint,
+    set, maps, start, time, paint, make, zoom, zones: ZX,
     zone: () => zoneById(set.map),
     accel: () => DIFF[set.diff][1],
-    tick(dt, d) { M.cd -= dt; maps[gz].tick(dt, d); },
-    hit() { hitO = null; if (M.cd > 0) return false; for (const [x, y] of body()) if ((hitO = maps[gz].at(x, y))) return true; return false; },
-    bump() { maps[gz].bump(hitO); },
-    shot: s => [-1, -.5, 0, .5, 1].some(k => maps[gz].at(s.x + P.L * .1, s.y + s.h * k))
+    motif: (i, ...a) => as(i, m => m.motif(...a)),
+    cut(x) {
+      if (M?.p) M.p = M.p.filter(p => p.x < x);
+      if (game !== 'record') return;
+      const up = zoom(gz) > ZG;
+      ZG = zoom(gz); if (up) paintVig();
+      if (gz === 7) tint(INKS[0]);
+      MN = gz === 8 ? make(8) : null;
+    },
+    clear(a, b) { live().forEach(st => { if (st.p) st.p = st.p.filter(p => p.x < a || p.x > b); }); },
+    resize(sx, sy) { live().forEach(st => use(st, m => { M = m.resize(sx, sy); })); },
+    tick(dt, d) {
+      if (!Z.n) {
+        if (MN || M && M.i !== gz) { M = MN; MN = null; }
+        if (!M && gz > 6) M = make(gz);
+      }
+      live().forEach(st => use(st, m => { M.cd -= dt; m.tick(dt, d); }));
+    },
+    hit() { hitO = null; const b = body(); return live().some(st => st.cd > 0) ? false : b.some(([x, y]) => find(x, y)); },
+    bump() { use(hitS, m => m.bump(hitO)); },
+    blast(X, Y, R) { live().forEach(st => use(st, m => m.blast(X, Y, R))); },
+    draw() {
+      live().forEach(st => {
+        cx.save();
+        if (leaving(st)) { const a = -OY() - 9, b = H + OY() + 9; cx.beginPath(); cx.moveTo(-W, a); cx.lineTo(edge(a), a); cx.lineTo(edge(b), b); cx.lineTo(-W, b); cx.clip(); }
+        use(st, m => m.draw()); cx.restore();
+      });
+    },
+    shot: s => [-1, -.5, 0, .5, 1].some(k => find(s.x + P.L * .1, s.y + s.h * k))
   };
 })();
