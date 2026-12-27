@@ -156,7 +156,7 @@ window.PT = (() => {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 'w', 'h'])); return M; },
     init() { tint(INKS[0]); return { cd: 0, o: [] }; },
     tick(dt) {
-      const n = val('n'), w = H * .46 * val('size') * shrink(), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
+      const n = val('n'), w = H * .46 * val('size') * shrink() / Math.sqrt(n), h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * pace(.6);
       while (M.o.length < n) { const i = M.o.length; M.o.push({ x: x1 * rand(.55, .8), y: rand(y0, y1 - h), dx: i & 1 ? 1 : -1, dy: Math.random() < .5 ? 1 : -1, c: (i * 2) % INKS.length, f: 0, b: 0, hx: 9, hy: 9 }); }
       M.o.length = n;
       M.o.forEach((o, i) => {
