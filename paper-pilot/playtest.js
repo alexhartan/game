@@ -139,8 +139,10 @@ window.PT = (() => {
   const corridor = p => { const x = p.x + W * .22; put(x, Y0() + H * rand(0, .016), Y1() - H * rand(0, .016), Math.random()); drop(p.x, x); };
   const push = (y, cd = .5) => {
     const d = P.y < y ? -1 : 1, soft = shieldT > 0;
-    P.vy = d * H * (soft ? .25 : .6); P.bt = d * (soft ? 5 : 12); M.cd = cd;
+    P.vy = d * H * (soft ? .25 : .6); P.bt = d * (soft ? 5 : 12); M.cd = soft ? Math.max(cd, .5) : cd;
   };
+  /* A shielded plane only bounces off. It destroys nothing. */
+  const crash = f => { if (shieldT <= 0) f(); };
   [7, 9, 10, 11].forEach(i => GENS[i] = corridor);
 
   /* ---------- DVD ---------- */
@@ -196,7 +198,7 @@ window.PT = (() => {
     },
     at: (x, y) => M.o.find(o => o.w && inRect(x, y, o.x + o.w * .05, o.y + o.h * .05, o.w * .9, o.h * .9)),
     pop(o) { burst(o.x + o.w / 2, o.y + o.h / 2, INKS[o.c], 26, W * .28); burst(o.x + o.w / 2, o.y + o.h / 2, '#FFFFFF', 10, W * .22); M.o = M.o.filter(q => q !== o); },
-    bump(o) { push(o.y + o.h / 2); dvd.pop(o); },
+    bump(o) { push(o.y + o.h / 2); crash(() => dvd.pop(o)); },
     blast(X, Y, R) {
       M.o.filter(o => o.w && Math.hypot(clamp(X, o.x, o.x + o.w) - X, clamp(Y, o.y, o.y + o.h) - Y) < R).forEach(dvd.pop);
     },
@@ -381,7 +383,7 @@ window.PT = (() => {
     },
     bump(o) {
       push(o.cy);
-      if (o.food) { M.food = M.food.filter(f => f !== o.food); burst(...cellXY(o.food.x + .5, o.food.y + .5), FOOD, 14, W * .2); }
+      if (o.food && shieldT <= 0) { M.food = M.food.filter(f => f !== o.food); burst(...cellXY(o.food.x + .5, o.food.y + .5), FOOD, 14, W * .2); }
     },
     blast(X, Y, R) {
       const near = ([x, y]) => { const [a, b] = cellXY(x + .5, y + .5); return Math.hypot(a - X, b - Y) < R; };
@@ -471,7 +473,7 @@ window.PT = (() => {
     },
     at: (x, y) => M.o.find(o => inNote(o, x, y)),
     pop(o) { noteRects(o).forEach(([x, y, w, h]) => { burst(x + w * .3, y + h / 2, '#FFFFFF', 8, W * .22); burst(x + w * .3, y + h / 2, o.s[0][2], 6, W * .2); }); M.o = M.o.filter(q => q !== o); },
-    bump(o) { push(noteMid(o)[1], .2); notes.pop(o); },
+    bump(o) { push(noteMid(o)[1], .2); crash(() => notes.pop(o)); },
     blast(X, Y, R) { M.o.filter(o => noteRects(o).some(([x, y, w, h]) => Math.hypot(clamp(X, x, x + w) - X, clamp(Y, y, y + h) - Y) < R)).forEach(notes.pop); },
     draw() {
       const z = ZX[3], round = (x, y, w, h, r, c) => { cx.fillStyle = c; cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fill(); };
@@ -553,7 +555,7 @@ window.PT = (() => {
     },
     at: (x, y) => M.o.find(o => Math.hypot(x - o.x, y - o.y) < o.r * .9 * shrink()),
     pop(o) { burst(o.x, o.y, ZX[4].b[1], 12, W * .25); burst(o.x, o.y, ZX[4].b[2], 10, W * .2); M.o = M.o.filter(q => q !== o); },
-    bump(o) { push(o.y, .1); meteors.pop(o); },
+    bump(o) { push(o.y, .1); crash(() => meteors.pop(o)); },
     blast(X, Y, R) { M.o.filter(o => Math.hypot(o.x - X, o.y - Y) < R + o.r).forEach(meteors.pop); },
     draw() {
       const z = ZX[4];
