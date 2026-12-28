@@ -59,10 +59,11 @@ window.PT = (() => {
   let run = 0;
   const val = k => { const i = run || set.map; return (game === 'playtest' ? set.v[i]?.[k] : undefined) ?? set.d[i]?.[k] ?? PARAMS[i].find(p => p[0] === k)[5]; };
   const as = (i, fn) => { const r = run; run = i; try { return fn(maps[i]); } finally { run = r; } };
-  /* Objects do not speed up with the cave. Their speed comes from the sliders and the Playtest difficulty.
-     DK is the total slowdown from Decel power-ups. flow() is the cave speed at the start of a flight, in px per sec. */
-  const base = () => game === 'playtest' ? DIFF[set.diff][0] : 1;
-  const pace = e => base() ** e, move = e => pace(e) * DK, flow = () => W * .33 * cfg.speed * base() * DK;
+  /* Objects speed up less than the cave: GROW .5 is the middle between constant speed (0) and the full speed-up (1).
+     DK is the total slowdown from Decel power-ups, it applies in full. flow() is the base speed of fast objects, in px per sec. */
+  const GROW = .5, base = () => game === 'playtest' ? DIFF[set.diff][0] : 1;
+  const grow = () => clamp(boost / (base() * DK), 1, 4) ** GROW;
+  const pace = e => (base() * grow()) ** e, move = e => pace(e) * DK, flow = () => W * .33 * cfg.speed * base() * grow() * DK;
 
   /* ---------- Settings panel ---------- */
   const box = $('ptBox'), inv = $('ptInv'), saveBox = $('ptSave');
