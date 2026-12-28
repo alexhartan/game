@@ -32,7 +32,7 @@ window.PT = (() => {
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
-    8: [['change', 'Change', 1, 5, .1, 2.5, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
+    8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
       ['rev', 'Revolving', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
       ['n', 'Plus signs', 1, 8, 1, 2, int], ['grow', 'Growth', 0, 20, 1, 5, int]],
@@ -51,14 +51,18 @@ window.PT = (() => {
     [[7, 'boost', .05], [10, 'rate', 1], [11, 'vary', .5]].forEach(([i, k, old]) => ['v', 'd'].forEach(t => { if (set[t][i]?.[k] === old) delete set[t][i][k]; }));
     set.m = 2;
   }
+  /* Version 233: the doors change every 2 sec, not every 2.5 sec. */
+  if (set.m < 3) { ['v', 'd'].forEach(t => { if (set[t][8]?.change === 2.5) delete set[t][8].change; }); set.m = 3; }
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
   /* `run` is the map whose code is running now. Record uses the saved defaults, Playtest also uses the live sliders. */
   let run = 0;
   const val = k => { const i = run || set.map; return (game === 'playtest' ? set.v[i]?.[k] : undefined) ?? set.d[i]?.[k] ?? PARAMS[i].find(p => p[0] === k)[5]; };
   const as = (i, fn) => { const r = run; run = i; try { return fn(maps[i]); } finally { run = r; } };
-  /* DK is the total slowdown from Decel power-ups. With it, objects slow down by the same percentage as the cave. */
-  const pace = e => clamp(boost, .7, 4) ** e, move = e => pace(e) * DK ** (1 - e);
+  /* Objects do not speed up with the cave. Their speed comes from the sliders and the Playtest difficulty.
+     DK is the total slowdown from Decel power-ups. flow() is the cave speed at the start of a flight, in px per sec. */
+  const base = () => game === 'playtest' ? DIFF[set.diff][0] : 1;
+  const pace = e => base() ** e, move = e => pace(e) * DK, flow = () => W * .33 * cfg.speed * base() * DK;
 
   /* ---------- Settings panel ---------- */
   const box = $('ptBox'), inv = $('ptInv'), saveBox = $('ptSave');
@@ -178,7 +182,7 @@ window.PT = (() => {
       if (M.n !== val('n')) { const first = !M.n; while (M.o.length < val('n')) dvd.add(!first); M.o.length = M.n = val('n'); }
       if ((M.t += dt) >= val('every')) { M.t = 0; dvd.add(true); }
       const goal = 1 / Math.sqrt(M.o.length || 1); M.s = M.s ? M.s + (goal - M.s) * (1 - Math.exp(-dt / .12)) : goal;
-      const w = H * .46 * val('size') * shrink() * M.s, h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * move(.6);
+      const w = H * .345 * val('size') * shrink() * M.s, h = w * .468, x1 = VW(), y0 = top(), y1 = bot(), s = val('speed') * move(.6);
       M.o.forEach((o, i) => {
         if (o.w) { o.x += (o.w - w) / 2; o.y += (o.h - h) / 2; }
         Object.assign(o, { w, h }); o.f -= dt; o.hx += dt; o.hy += dt;
@@ -243,10 +247,10 @@ window.PT = (() => {
     init: () => ({ cd: 0, p: [] }),
     resize(sx, sy) { M.p.forEach(p => scale(p, sx, sy, ['x'], ['T', 'B', 'cy', 'R'])); return M; },
     tick(dt, d) {
-      const per = val('change');
+      const per = val('change'), turn = flow() * dt * .7;
       M.p.forEach(p => {
         p.x -= d;
-        if (p.rev) { p.a += p.dir * d / p.R * .7; return; }
+        if (p.rev) { p.a += p.dir * turn / p.R; return; }
         if ((p.t += dt * DK) > per * p.k) { p.t = 0; p.shut = (p.shut + p.dir + 3) % 3; if (p.x > P.x && p.x < VW()) music.ping(180, 120, .08, .04); }
         p.o = p.o.map((o, i) => clamp(o + (i === p.shut && !p.br[i] ? -1 : 1) * dt * DK / SLIDE, 0, 1));
       });
@@ -463,7 +467,7 @@ window.PT = (() => {
         if ((M.rare[k] -= dt) <= 0) M.rare[k] = notify(k) ? rareWait(k) : 1;
       });
       if ((M.t -= dt) <= 0) { notify(); M.t = 1.3 / val('rate') / pace(.5) * (1 + val('vary') * rand(-.6, .6)); }
-      const v = Math.max(speed(), 1) * 1.25 * val('speed'), dk = dt * DK;
+      const v = Math.max(flow(), 1) * 1.25 * val('speed'), dk = dt * DK;
       M.o.forEach(o => {
         o.t += dt;
         if (o.k === 4) { o.x = (VW() - o.w) / 2; o.y += (o.ty - o.y) * (1 - Math.exp(-dk / .5)); return; }
@@ -540,7 +544,7 @@ window.PT = (() => {
     for (let i = 0; i < 8; i++) { const q = rand(-span, span), room = Math.min(9e9, ...M.last.map(l => Math.abs(l[0] - q) - l[1] - r)); if (room > best) { best = room; pick = q; } if (room > P.L * 1.3) break; }
     M.last = [[pick, r], ...M.last].slice(0, 3);
     const qx = mx + pick * s, qy = my + pick * c, t = Math.min((x1 - qx) / c, (qy - y0) / s);
-    const v = Math.max(speed(), W * .1) * 1.65 * val('speed') * (.6 + .4 * q0); /* small means far away, so it moves more slowly, but always faster than the cave, or it seems to drift off its tail */
+    const v = Math.max(flow(), W * .1) * 1.65 * val('speed') * (.6 + .4 * q0); /* small means far away, so it moves more slowly, but always faster than the cave, or it seems to drift off its tail */
     M.o.push({ x: qx + c * t, y: qy - s * t, k: DK, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
