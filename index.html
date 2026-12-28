@@ -47,9 +47,8 @@ html,body{height:100%;background:var(--ink);overscroll-behavior:none}
 .clock>i{clip-path:inset(0 calc(100% - var(--t,1)*100%) 0 0)}
 .fade-y{-webkit-mask:linear-gradient(transparent,#000 42%,#000 58%,transparent);mask:linear-gradient(transparent,#000 42%,#000 58%,transparent)}
 .fit-name{font-size:min(var(--max,5.4rem),calc(112cqw/var(--n)))}
-.fit-first{font-size:min(1.875rem,calc((100cqw - 6.5rem)*1.2/var(--n)))}
 .reel{container-type:inline-size}
-.reel li{height:2.5rem;font-size:min(1.875rem,calc(138cqw/var(--n)))}
+.reel li{height:3.75rem;font-size:min(1.875rem,calc(138cqw/var(--n)))}
 /* The ball sits with the high bidder. */
 .court{container-type:inline-size}
 .ball{transform:translateX(calc(var(--at,0)*(50cqw - 50%)));transition:transform .45s cubic-bezier(.3,1.25,.5,1)}
@@ -114,24 +113,24 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 
 <div class="relative flex min-h-0 flex-col items-center justify-center gap-4 px-5 lg:col-start-2 lg:row-start-2 lg:px-0 tiny:gap-2 short:gap-2">
 <article id="lot" class="sheets relative -ml-3 w-full max-w-md rounded-md border-2 border-white bg-ink">
-<div class="marquee flex items-center justify-between rounded-t-sm border-b-2 border-white px-4 py-2 short:py-1">
+<div class="marquee flex items-center justify-between rounded-t-sm border-b-2 border-white px-6 py-2 tiny:px-4 short:px-4 short:py-1">
 <p id="posName" class="outline-ink font-display text-sm font-bold uppercase tracking-wider"></p>
 <p id="era" class="outline-ink font-display text-sm font-bold uppercase"></p>
 </div>
-<div class="relative h-[clamp(9rem,23dvh,13rem)] tiny:h-[7.25rem] short:h-28">
+<div class="relative h-[clamp(9rem,23dvh,13rem)] tiny:h-[clamp(7.75rem,19dvh,9rem)] short:h-[7.5rem]">
 <div id="reel" class="reel fade-y absolute inset-0 overflow-hidden" aria-hidden="true"><ul id="names" class="font-display font-bold"></ul></div>
-<div id="card" hidden class="absolute inset-0 flex flex-col justify-between p-4 tiny:p-3 short:p-3">
-<h2 class="font-display font-black uppercase leading-none [container-type:inline-size]"><span id="first" class="fit-first block font-bold text-b0 tiny:!text-base short:!text-base"></span><span id="last" class="fit-name mt-3 block whitespace-nowrap tiny:[--max:2rem] short:mt-1 short:[--max:2rem]"></span></h2>
-<p class="outline-ink absolute right-4 top-4 font-display text-5xl font-black leading-[.85] text-gold tiny:right-3 tiny:top-2 tiny:text-3xl short:right-3 short:top-2 short:text-3xl"><span class="sr-only">Rating </span><span id="rating"></span></p>
+<div id="card" hidden class="absolute inset-0 flex flex-col p-6 tiny:p-4 short:p-4">
+<h2 class="flex flex-1 flex-col font-display font-black uppercase leading-none [container-type:inline-size]"><span id="first" class="block pr-12 text-base font-bold leading-none text-b0 tiny:text-sm tiny:leading-none short:text-sm short:leading-none"></span><span id="last" class="fit-name my-auto block whitespace-nowrap [--max:2.75rem] tiny:[--max:1.75rem] short:[--max:1.75rem]"></span></h2>
+<p class="absolute right-6 top-6 font-display text-xl font-black leading-4 text-gold tiny:right-4 tiny:top-4 tiny:text-lg tiny:leading-[.875rem] short:right-4 short:top-4 short:text-lg short:leading-[.875rem]"><span class="sr-only">Rating </span><span id="rating"></span></p>
 <ul id="traits" class="flex flex-wrap gap-1.5" aria-label="Strengths"></ul>
 </div>
 <p id="stamp" hidden class="stamp absolute -bottom-5 right-4 z-10 -rotate-6 rounded-sm border-2 border-white bg-b2 px-3 py-1 font-display text-xl font-black uppercase"></p>
 </div>
 </article>
 
-<div class="court relative mt-4 h-24 w-full max-w-md tiny:mt-2 tiny:h-16 short:mt-3 short:h-14">
+<div class="court relative mt-4 h-24 w-full max-w-md tiny:mt-2 tiny:h-14 short:mt-3 short:h-14">
 <p id="lead" class="outline-ink absolute inset-0 flex flex-col justify-center px-28 text-center font-display text-sm font-bold uppercase leading-snug tracking-wide tiny:px-20 short:px-20" aria-live="polite"></p>
-<div id="ball" class="ball absolute inset-y-0 left-1/2 -ml-12 aspect-square h-full tiny:-ml-8 short:-ml-7">
+<div id="ball" class="ball absolute inset-y-0 left-1/2 -ml-12 aspect-square h-full tiny:-ml-7 short:-ml-7">
 <svg viewBox="0 0 96 96" class="h-full w-full" aria-hidden="true"><circle cx="48" cy="48" r="45" fill="#8C3608" stroke="#fff" stroke-width="3"/><circle cx="46" cy="46" r="40" fill="#DB6416"/><path d="M46 6a40 40 0 0 0-34 61A44 44 0 0 1 72 16 40 40 0 0 0 46 6Z" fill="#FF9A3D"/><path d="M5 48h86M48 5v86M17 18c17 17 17 43 0 60M79 18c-17 17-17 43 0 60" fill="none" stroke="#120A26" stroke-width="3.5"/></svg>
 <p class="absolute inset-0 grid place-items-center"><span class="sr-only">High bid</span><span id="bid" class="outline-ink font-display text-4xl font-black tabular-nums tiny:text-2xl short:text-2xl">0</span></p>
 </div>

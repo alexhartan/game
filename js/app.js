@@ -7,7 +7,7 @@ const TEAM_TEXT = ["text-one", "text-two"];
 const TEAM_FILL = ["bg-one", "bg-two"];
 const WARN_MS = 2500;
 const TAP_GUARD_MS = 350;
-const REEL_LENGTH = 30;
+const REEL_LENGTH = 22;
 const COIN = '<svg class="h-[.8em] w-[.8em] shrink-0" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#FFD400" stroke="#120A26" stroke-width="2"/><circle cx="10" cy="10" r="4.5" fill="none" stroke="#A66A00" stroke-width="2"/></svg>';
 const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)");
 
@@ -99,7 +99,6 @@ function drawLot() {
   if (reeling) return drawReel();
   const [first, last] = splitName(game.player.n);
   $("first").innerHTML = `<span class="opacity-50">${game.pos}</span> ${first}`;
-  $("first").style.setProperty("--n", game.pos.length + 1 + first.length);
   $("last").textContent = last;
   $("last").style.setProperty("--n", Math.max(6, last.length));
   $("rating").textContent = game.player.r;
