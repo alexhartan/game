@@ -49,7 +49,7 @@ jobs:
           mkdir -p _site/nba-draft _site/escape-void
 
           # This branch's game.
-          cp index.html _site/nba-draft/index.html
+          cp -r index.html js fonts _site/nba-draft/
 
           # The void game, taken from its own branch (independent, untouched).
           if git fetch --depth=1 origin "$VOID_BRANCH" 2>/dev/null && \
