@@ -7,7 +7,7 @@ const TEAM_TEXT = ["text-one", "text-two"];
 const TEAM_FILL = ["bg-one", "bg-two"];
 const WARN_MS = 2500;
 const TAP_GUARD_MS = 350;
-const REEL_LENGTH = 22;
+const REEL_LENGTH = 30;
 const COIN = '<svg class="h-[.8em] w-[.8em] shrink-0" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#FFD400" stroke="#120A26" stroke-width="2"/><circle cx="10" cy="10" r="4.5" fill="none" stroke="#A66A00" stroke-width="2"/></svg>';
 const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)");
 
@@ -16,17 +16,19 @@ let drawn = "";
 let turnStart = 0;
 let pausedAt = 0;
 let peeking = -1;
+let finale = null;
+let lastFrame = 0;
 
 const escapeHTML = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const splitName = name => { const i = name.indexOf(" "); return [name.slice(0, i), name.slice(i + 1)]; };
 const lastName = player => splitName(player.n)[1];
 const nameOf = team => game.names[team];
 const plural = coins => `${coins} coin${coins === 1 ? "" : "s"}`;
-const signed = value => (value < 0 ? "−" : "+") + Math.abs(value);
 
 function show(id) {
   ["home", "draft", "final"].forEach(s => { $(s).hidden = s !== id; });
-  if (id === "home") $("stage").dataset.side = -1;
+  $("pauseBtn").hidden = id === "home";
+  if (id !== "draft") $("stage").dataset.side = -1;
 }
 
 /* Rosters */
@@ -78,11 +80,13 @@ function drawPeek() {
 function drawReel() {
   const pool = PLAYERS[game.pos];
   const names = Array.from({ length: REEL_LENGTH }, () => pool[Math.floor(Math.random() * pool.length)].n);
-  names[REEL_LENGTH - 2] = game.player.n;
+  const target = REEL_LENGTH - 5;
+  names[target] = game.player.n;
   const list = $("names");
-  const row = $("reel").clientHeight / 3;
-  list.innerHTML = names.map(n => `<li class="flex items-center justify-center whitespace-nowrap" style="height:${row}px">${n}</li>`).join("");
-  list.animate([{ transform: "none" }, { transform: `translateY(${-row * (REEL_LENGTH - 3)}px)` }],
+  list.innerHTML = names.map(n => `<li class="flex items-center justify-center whitespace-nowrap" style="--n:${n.length}">${n}</li>`).join("");
+  const row = list.firstChild.offsetHeight;
+  const centered = index => `translateY(${$("reel").clientHeight / 2 - (index + 0.5) * row}px)`;
+  list.animate([{ transform: centered(2) }, { transform: centered(target) }],
     { duration: TIMES.reel, fill: "forwards", easing: reducedMotion.matches ? "steps(1,end)" : "cubic-bezier(.2,.6,.15,1)" });
 }
 
@@ -94,7 +98,8 @@ function drawLot() {
   $("era").textContent = reeling ? "" : game.player.e;
   if (reeling) return drawReel();
   const [first, last] = splitName(game.player.n);
-  $("first").textContent = first;
+  $("first").innerHTML = `<span class="opacity-50">${game.pos}</span> ${first}`;
+  $("first").style.setProperty("--n", game.pos.length + 1 + first.length);
   $("last").textContent = last;
   $("last").style.setProperty("--n", Math.max(6, last.length));
   $("rating").textContent = game.player.r;
@@ -163,7 +168,11 @@ function draw(now) {
   const newPhase = !drawn.startsWith(phase);
   drawn = key;
   turnStart = now;
-  if (phase === "over") return drawFinal();
+  if (phase === "over") {
+    show("final");
+    finale = new Finale(game);
+    return;
+  }
   $("round").textContent = `${round + 1}/${game.rounds.length}`;
   if (phase === "reel" || newPhase) drawLot();
   if (phase === "bid" && newPhase) replay($("card"), "land");
@@ -181,26 +190,10 @@ function drawClock(now) {
   $("clock").classList.toggle("bg-warn", left < WARN_MS);
 }
 
-/* Result */
-function drawFinal() {
-  const { teams, winner, upset } = game.results();
-  const row = (label, cells, style = "") => `<tr class="border-t border-white/20 ${style}"><th scope="row" class="py-2 pr-2 font-medium text-white/70">${label}</th>${cells.map(c => `<td class="py-2 pr-2.5 sm:pr-8">${c}</td>`).join("")}</tr>`;
-  const players = POSITIONS.map(pos => row(pos, game.rosters.map((r, t) => `<span class="flex justify-between gap-1"><span class="min-w-0 truncate">${lastName(r[pos])}</span><b class="${TEAM_TEXT[t]}">${r[pos].r}</b></span>`))).join("");
-  const title = winner < 0 ? "Tie game" : `${nameOf(winner)} wins`;
-  $("stage").dataset.side = winner;
-  $("winner").textContent = title;
-  $("winner").style.setProperty("--n", Math.max(8, title.length));
-  $("upset").textContent = upset ? `Upset. ${nameOf(1 - winner)} was ahead until luck stepped in.` : "";
-  $("sheet").innerHTML = `<colgroup><col class="w-12 sm:w-16"><col><col></colgroup>
-<thead><tr><td></td>${[0, 1].map(t => `<th scope="col" class="truncate pb-1 pr-2 font-display ${TEAM_TEXT[t]}">${escapeHTML(nameOf(t))}</th>`).join("")}</tr>
-<tr><th scope="row" class="font-medium text-white/70">Final</th>${teams.map((t, i) => `<td class="pb-4 font-display text-4xl font-black tabular-nums sm:text-5xl ${winner === 1 - i ? "text-white/60" : "text-gold"}">${t.final}</td>`).join("")}</tr></thead>
-<tbody>${players}${row("Skill", teams.map(t => t.skill), "!border-t-2 !border-white")}${row("Fit", teams.map(t => `×${t.fit.toFixed(2)}`))}${row("Coins", teams.map(t => signed(t.coins)))}${row("Luck", teams.map(t => `${signed(+((t.luck - 1) * 100).toFixed(1))}%`))}</tbody>`;
-  show("final");
-}
-
 /* Flow */
 function start(names, vsCPU) {
   game = new Game(names, vsCPU);
+  finale = null;
   drawn = "";
   peeking = -1;
   show("draft");
@@ -210,8 +203,11 @@ function start(names, vsCPU) {
 
 function frame() {
   requestAnimationFrame(frame);
-  if (!game || pausedAt) return;
   const now = performance.now();
+  const seconds = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!game || pausedAt) return;
+  if (finale) return finale.step(seconds);
   game.tick(now);
   draw(now);
   drawClock(now);
@@ -236,6 +232,28 @@ function setPaused(paused) {
   $("names").getAnimations().forEach(a => a.playState !== "finished" && (paused ? a.pause() : a.play()));
 }
 
+function pause() {
+  if (!game || (finale && finale.done) || document.querySelector("dialog[open]")) return;
+  setPaused(true);
+  $("menu").showModal();
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenEnabled) return;
+  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  change.catch(() => {});
+}
+
+$("fullBtn").hidden = !document.fullscreenEnabled;
+$("fullBtn").addEventListener("click", toggleFullscreen);
+document.addEventListener("fullscreenchange", () => $("fullBtn").setAttribute("aria-pressed", !!document.fullscreenElement));
+document.addEventListener("keydown", event => {
+  if (event.key.toLowerCase() !== "f" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.matches("input:not([type=radio])")) return;
+  toggleFullscreen();
+});
+$("pauseBtn").addEventListener("click", pause);
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+$("skipBtn").addEventListener("click", () => finale.skip());
 $("setup").addEventListener("submit", event => {
   event.preventDefault();
   const vsCPU = event.target.mode.value === "cpu";
@@ -255,6 +273,7 @@ all("dialog").forEach(dialog => {
 all("[data-do]").forEach(b => b.addEventListener("click", () => {
   const { names, vsCPU } = game;
   game = null;
+  finale = null;
   all("dialog[open]").forEach(d => d.close());
   pausedAt = 0;
   if (b.dataset.do === "again") start(names, vsCPU);

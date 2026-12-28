@@ -16,9 +16,9 @@
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script>
 tailwind.config={future:{hoverOnlyWhenSupported:true},theme:{extend:{
-colors:{ink:'#120A26',gold:'#FFD400',one:'#FF6B5E',two:'#5FB4F2',warn:'#FF7A7A',b0:'var(--b0)',b1:'var(--b1)',b2:'var(--b2)',b3:'var(--b3)'},
+colors:{ink:'#120A26',gold:'#FFD400',one:'#FF6B5E',two:'#5FB4F2',warn:'#FF7A7A',fit:'#3CF2B9',luck:'#C9A6FF',b0:'var(--b0)',b1:'var(--b1)',b2:'var(--b2)',b3:'var(--b3)'},
 fontFamily:{display:['"Pilot Sans"','sans-serif'],body:['"DM Sans"','system-ui','sans-serif']},
-screens:{short:{raw:'(max-height:500px) and (orientation:landscape)'},tiny:{raw:'(max-height:640px) and (orientation:portrait)'}}
+screens:{short:{raw:'(max-height:500px) and (orientation:landscape)'},tiny:{raw:'(max-height:760px) and (orientation:portrait)'}}
 }}}
 </script>
 <style>
@@ -36,12 +36,20 @@ html,body{height:100%;background:var(--ink);overscroll-behavior:none}
 .sheets{box-shadow:6px 6px 0 var(--b1),12px 12px 0 var(--b2),18px 18px 0 var(--b3)}
 .rise{box-shadow:0 -7px 0 var(--b1),0 -14px 0 var(--b2),0 -21px 0 var(--b3)}
 .arc{border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.25rem var(--b0),0 0 0 3rem var(--b1),0 0 0 5.5rem var(--b2),0 0 0 9rem var(--b3);transition:box-shadow .25s ease-out}
+.btn{font:700 1rem/1.25 'Pilot Sans',sans-serif;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;padding:1rem 1.25rem;border-radius:.375rem;transition:border-color .15s}
+.btn-gold{color:var(--ink);background:#FFD400}
+.btn-line{color:#fff;border:2px solid rgb(255 255 255/.4)}
+.btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media (hover:hover){.btn-gold:hover{background:#fff}.btn-line:hover{border-color:#fff}}
 .press{box-shadow:0 5px 0 #A66A00;transition:transform .08s ease-out,box-shadow .08s ease-out,background-color .15s}
 .press:not([aria-disabled="true"]):active{transform:translateY(4px);box-shadow:0 1px 0 #A66A00}
 .clock{-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(100%/8 - 4px),transparent 0 calc(100%/8));mask:repeating-linear-gradient(90deg,#000 0 calc(100%/8 - 4px),transparent 0 calc(100%/8))}
 .clock>i{clip-path:inset(0 calc(100% - var(--t,1)*100%) 0 0)}
-.fade-y{-webkit-mask:linear-gradient(transparent,#000 35%,#000 65%,transparent);mask:linear-gradient(transparent,#000 35%,#000 65%,transparent)}
-.fit-name{font-size:min(var(--max,3.25rem),calc(112cqw/var(--n)))}
+.fade-y{-webkit-mask:linear-gradient(transparent,#000 42%,#000 58%,transparent);mask:linear-gradient(transparent,#000 42%,#000 58%,transparent)}
+.fit-name{font-size:min(var(--max,5.4rem),calc(112cqw/var(--n)))}
+.fit-first{font-size:min(1.875rem,calc((100cqw - 6.5rem)*1.2/var(--n)))}
+.reel{container-type:inline-size}
+.reel li{height:2.5rem;font-size:min(1.875rem,calc(138cqw/var(--n)))}
 /* The ball sits with the high bidder. */
 .court{container-type:inline-size}
 .ball{transform:translateX(calc(var(--at,0)*(50cqw - 50%)));transition:transform .45s cubic-bezier(.3,1.25,.5,1)}
@@ -66,38 +74,40 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 <div class="arc absolute bottom-0 left-1/2 h-[70vw] w-[92vw] -translate-x-1/2 translate-y-[78%] lg:bottom-auto lg:left-auto lg:right-0 lg:top-1/2 lg:h-[82vh] lg:w-[60vh] lg:-translate-y-1/2 lg:translate-x-[72%]"></div>
 </div>
 
-<section id="home" class="relative flex h-full items-center justify-center overflow-y-auto p-5 pb-10 pr-9">
+<div class="absolute right-3 top-[max(.75rem,env(safe-area-inset-top))] z-30 flex gap-2 tiny:top-[max(.25rem,env(safe-area-inset-top))] lg:right-6 lg:top-6">
+<button id="pauseBtn" hidden type="button" aria-label="Pause" class="grid h-11 w-11 place-items-center rounded-md border-2 border-white/40 bg-ink transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+<button id="fullBtn" hidden type="button" title="Full screen (F)" aria-label="Full screen" aria-pressed="false" class="group grid h-11 w-11 place-items-center rounded-md border-2 border-white/40 bg-ink transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path class="group-aria-pressed:hidden" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="hidden group-aria-pressed:block" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+</div>
+
+<section id="home" class="relative flex h-full items-center justify-center overflow-y-auto p-5 pb-10 pr-9 tiny:pb-7 tiny:pt-14">
 <form id="setup" class="sheets m-auto w-full max-w-md rounded-md border-2 border-white bg-ink">
-<div class="marquee rounded-t-sm border-b-2 border-white px-6 py-6 short:py-3 sm:px-8">
+<div class="marquee rounded-t-sm border-b-2 border-white px-6 py-6 tiny:py-4 short:py-3 sm:px-8">
 <h1 class="logo font-display text-[2.1rem] font-black uppercase leading-[1.05] sm:text-5xl short:text-2xl">Hardwood <br class="short:hidden">Auction</h1>
 </div>
-<div class="grid gap-5 p-6 short:gap-3 short:p-4 sm:p-8">
+<div class="grid gap-5 p-6 tiny:gap-4 tiny:p-5 short:gap-3 short:p-4 sm:p-8">
 <p class="text-lg leading-snug text-b0 [text-wrap:balance] short:text-base">Out-bid your rival for <span class="whitespace-nowrap">All-Stars.</span> The better five wins.</p>
 <fieldset class="grid grid-cols-2 gap-1 rounded-md border border-white/30 p-1">
 <legend class="sr-only">Opponent</legend>
-<label class="cursor-pointer"><input type="radio" name="mode" value="duel" checked class="peer sr-only"><span class="block rounded py-3 text-center font-display text-xs uppercase tracking-wider text-white/70 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-white">2 players</span></label>
-<label class="cursor-pointer"><input type="radio" name="mode" value="cpu" class="peer sr-only"><span class="block rounded py-3 text-center font-display text-xs uppercase tracking-wider text-white/70 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-white">Vs CPU</span></label>
+<label class="cursor-pointer"><input type="radio" name="mode" value="duel" checked class="peer sr-only"><span class="block rounded py-3 text-center font-display text-base font-bold uppercase tracking-wider text-white/70 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-white">2 players</span></label>
+<label class="cursor-pointer"><input type="radio" name="mode" value="cpu" class="peer sr-only"><span class="block rounded py-3 text-center font-display text-base font-bold uppercase tracking-wider text-white/70 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-white">Vs CPU</span></label>
 </fieldset>
 <div class="grid auto-cols-fr grid-flow-col gap-3">
 <label class="grid gap-1.5 text-sm font-medium text-one">Player 1<input id="name1" maxlength="14" autocomplete="off" placeholder="Name" class="w-full rounded-md border-2 border-one bg-white/10 px-3 py-2.5 text-base text-white placeholder:text-white/50 focus:border-white focus:outline-none"></label>
 <label id="field2" class="grid gap-1.5 text-sm font-medium text-two">Player 2<input id="name2" maxlength="14" autocomplete="off" placeholder="Name" class="w-full rounded-md border-2 border-two bg-white/10 px-3 py-2.5 text-base text-white placeholder:text-white/50 focus:border-white focus:outline-none"></label>
 </div>
-<div class="flex gap-3">
-<button class="press flex-1 whitespace-nowrap rounded-md bg-gold px-3 py-4 font-display text-base font-bold uppercase tracking-wider text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink short:py-3">Tip off</button>
-<button type="button" data-open="rules" class="whitespace-nowrap rounded-md border border-white/30 px-3 font-display text-xs uppercase tracking-wider text-white transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">How to play</button>
+<div class="flex flex-wrap gap-x-3 gap-y-4">
+<button class="btn btn-gold press flex-1">Tip off</button>
+<button type="button" data-open="rules" class="btn btn-line flex-1">How to play</button>
 </div>
 </div>
 </form>
 </section>
 
 <section id="draft" hidden aria-label="Draft" class="relative mx-auto grid h-full max-w-7xl grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] lg:grid-cols-[17rem_minmax(0,1fr)_17rem] lg:gap-x-10 lg:px-10 short:grid-cols-2 short:grid-rows-[auto_minmax(0,1fr)]">
-<header class="z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 px-3 pt-[max(.75rem,env(safe-area-inset-top))] lg:col-span-3 lg:pt-6 short:col-span-2">
-<button type="button" data-peek="0" aria-expanded="false" class="rounded-md border-2 border-one bg-ink p-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white lg:invisible"></button>
-<div class="flex flex-col items-center gap-1.5 lg:flex-row lg:gap-4">
-<p class="outline-ink font-display text-sm font-bold tabular-nums lg:text-xl"><span class="sr-only lg:not-sr-only">Round </span><span id="round">1/10</span></p>
-<button id="menuBtn" type="button" data-open="menu" aria-label="Menu" class="grid h-11 w-11 place-items-center rounded-md border border-white/40 bg-ink text-white transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-</div>
-<button type="button" data-peek="1" aria-expanded="false" class="rounded-md border-2 border-two bg-ink p-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white lg:invisible"></button>
+<header class="z-10 grid grid-cols-2 gap-x-2 px-3 pt-[max(.75rem,env(safe-area-inset-top))] tiny:pt-[max(.25rem,env(safe-area-inset-top))] lg:col-span-3 lg:pt-6 short:col-span-2 short:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)] short:pr-32">
+<p class="outline-ink col-span-2 flex h-11 items-center gap-1.5 font-display text-xl font-bold tabular-nums lg:justify-center short:col-span-1 short:text-base"><span class="short:sr-only">Round</span><span id="round">1/10</span></p>
+<button type="button" data-peek="0" aria-expanded="false" class="mt-2 rounded-md border-2 border-one bg-ink p-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white tiny:mt-1 lg:hidden short:mt-0"></button>
+<button type="button" data-peek="1" aria-expanded="false" class="mt-2 rounded-md border-2 border-two bg-ink p-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white tiny:mt-1 lg:hidden short:mt-0"></button>
 </header>
 
 <aside data-roster="0" class="hidden self-center rounded-md border-2 border-one bg-ink p-4 lg:row-span-2 lg:row-start-2 lg:block"></aside>
@@ -109,10 +119,10 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 <p id="era" class="outline-ink font-display text-sm font-bold uppercase"></p>
 </div>
 <div class="relative h-[clamp(9rem,23dvh,13rem)] tiny:h-[7.25rem] short:h-28">
-<div id="reel" class="fade-y absolute inset-0 overflow-hidden" aria-hidden="true"><ul id="names" class="font-display text-lg font-bold"></ul></div>
+<div id="reel" class="reel fade-y absolute inset-0 overflow-hidden" aria-hidden="true"><ul id="names" class="font-display font-bold"></ul></div>
 <div id="card" hidden class="absolute inset-0 flex flex-col justify-between p-4 tiny:p-3 short:p-3">
-<h2 class="font-display font-black uppercase leading-none [container-type:inline-size]"><span id="first" class="block text-lg font-bold text-b0 tiny:text-base short:text-base"></span><span id="last" class="fit-name tiny:[--max:2rem] short:[--max:2rem] mt-8 block whitespace-nowrap tiny:mt-3 short:mt-1"></span></h2>
-<p class="outline-ink absolute right-4 top-4 font-display text-6xl font-black leading-[.85] text-gold tiny:right-3 tiny:top-2 tiny:text-3xl short:right-3 short:top-2 short:text-3xl"><span class="sr-only">Rating </span><span id="rating"></span></p>
+<h2 class="font-display font-black uppercase leading-none [container-type:inline-size]"><span id="first" class="fit-first block font-bold text-b0 tiny:!text-base short:!text-base"></span><span id="last" class="fit-name mt-3 block whitespace-nowrap tiny:[--max:2rem] short:mt-1 short:[--max:2rem]"></span></h2>
+<p class="outline-ink absolute right-4 top-4 font-display text-5xl font-black leading-[.85] text-gold tiny:right-3 tiny:top-2 tiny:text-3xl short:right-3 short:top-2 short:text-3xl"><span class="sr-only">Rating </span><span id="rating"></span></p>
 <ul id="traits" class="flex flex-wrap gap-1.5" aria-label="Strengths"></ul>
 </div>
 <p id="stamp" hidden class="stamp absolute -bottom-5 right-4 z-10 -rotate-6 rounded-sm border-2 border-white bg-b2 px-3 py-1 font-display text-xl font-black uppercase"></p>
@@ -141,28 +151,41 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 <div class="px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 tiny:pt-2 short:pb-4 short:pt-2">
 <p id="hint" class="flex [overflow-wrap:anywhere] min-h-[2.75rem] items-center text-base leading-snug [text-wrap:balance] short:min-h-[2.5rem] short:text-sm" aria-live="polite"></p>
 <div class="mt-2 grid">
-<div id="bids" class="col-start-1 row-start-1 grid grid-cols-3 gap-x-3 gap-y-4 tiny:gap-y-3 short:grid-cols-4 lg:grid-cols-4">
+<div id="bids" class="col-start-1 row-start-1 grid grid-cols-3 gap-x-3 gap-y-4 tiny:grid-cols-4 short:grid-cols-4 lg:grid-cols-4">
 <button type="button" data-raise="1" class="press rounded-md bg-gold py-2 text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink aria-disabled:pointer-events-none aria-disabled:opacity-25"><span class="block font-display text-2xl font-black leading-tight">+1</span><span data-total class="block text-sm font-bold leading-tight"></span></button>
 <button type="button" data-raise="2" class="press rounded-md bg-gold py-2 text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink aria-disabled:pointer-events-none aria-disabled:opacity-25"><span class="block font-display text-2xl font-black leading-tight">+2</span><span data-total class="block text-sm font-bold leading-tight"></span></button>
 <button type="button" data-raise="3" class="press rounded-md bg-gold py-2 text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink aria-disabled:pointer-events-none aria-disabled:opacity-25"><span class="block font-display text-2xl font-black leading-tight">+3</span><span data-total class="block text-sm font-bold leading-tight"></span></button>
-<button type="button" id="passBtn" class="col-span-3 min-h-[2.75rem] rounded-md border-2 border-white/40 font-display text-sm font-bold uppercase tracking-wider transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:pointer-events-none aria-disabled:opacity-25 short:col-span-1 lg:col-span-1">Pass</button>
+<button type="button" id="passBtn" class="btn btn-line col-span-3 !p-2 min-h-[2.75rem] aria-disabled:pointer-events-none aria-disabled:opacity-25 tiny:col-span-1 short:col-span-1 lg:col-span-1">Pass</button>
 </div>
-<button type="button" id="nextBtn" hidden class="press col-start-1 row-start-1 w-full self-end rounded-md bg-gold py-4 font-display text-base font-bold uppercase tracking-wider text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink short:py-3"></button>
+<button type="button" id="nextBtn" hidden class="btn btn-gold press col-start-1 row-start-1 w-full self-end"></button>
 </div>
 </div>
 </div>
 </section>
 
-<section id="final" hidden class="relative flex h-full items-start justify-center overflow-y-auto p-5 pb-10 pr-9">
-<div class="sheets m-auto w-full max-w-xl rounded-md border-2 border-white bg-ink">
-<div class="marquee rounded-t-sm border-b-2 border-white px-4 py-5 [container-type:inline-size] sm:px-8"><h2 id="winner" class="logo fit-name whitespace-nowrap font-display font-black uppercase leading-none"></h2></div>
-<div class="p-4 sm:p-8">
-<table id="sheet" class="w-full table-fixed text-left text-sm sm:text-base"></table>
-<p id="upset" class="mt-4 text-sm text-b0"></p>
-<div class="mt-6 flex gap-3">
-<button type="button" data-do="again" class="press flex-1 rounded-md bg-gold px-4 py-4 font-display text-base font-bold uppercase tracking-wider text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink">Rematch</button>
-<button type="button" data-do="home" class="whitespace-nowrap rounded-md border border-white/30 px-3 font-display text-xs uppercase tracking-wider transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">Main menu</button>
+<section id="final" hidden aria-label="Final score" class="relative h-full">
+<canvas id="towers" class="absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+<div class="relative mx-auto grid h-full max-w-3xl grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16 tiny:pt-14 lg:pt-8 short:pb-3 short:pt-3">
+<header class="text-center [container-type:inline-size]">
+<h2 id="act" aria-live="polite" class="logo grid h-16 place-items-center [--max:3.75rem] whitespace-nowrap font-display font-black uppercase leading-none tiny:h-12 short:h-9 short:[--max:2rem]"></h2>
+<p id="note" class="outline-ink mt-1 h-6 font-display text-base font-bold leading-6"></p>
+</header>
+<div id="scores" class="mt-3 grid grid-cols-[34%_34%] justify-between text-center font-display tiny:mt-1 short:absolute short:inset-x-4 short:top-0">
+<p><span data-name class="outline-ink block truncate text-base font-bold text-one"></span><b data-score class="outline-ink block text-5xl font-black leading-none tabular-nums short:text-4xl">0</b></p>
+<p><span data-name class="outline-ink block truncate text-base font-bold text-two"></span><b data-score class="outline-ink block text-5xl font-black leading-none tabular-nums short:text-4xl">0</b></p>
 </div>
+<div id="field" class="row-start-3 grid min-h-0 place-items-center">
+<table id="tally" class="w-[7.25rem] table-fixed text-center font-display text-xs font-bold tabular-nums sm:w-64 sm:text-lg short:w-52 short:text-sm"><tbody>
+<tr data-act="skill" class="invisible bg-ink"><td class="text-right"></td><th scope="row" class="w-[42%] py-px sm:w-1/3 sm:px-2"><span class="block rounded-sm py-1 text-ink bg-white">Skill</span></th><td class="text-left"></td></tr>
+<tr data-act="fit" class="invisible bg-ink"><td class="text-right"></td><th scope="row" class="w-[42%] py-px sm:w-1/3 sm:px-2"><span class="block rounded-sm py-1 text-ink bg-fit">Fit</span></th><td class="text-left"></td></tr>
+<tr data-act="coins" class="invisible bg-ink"><td class="text-right"></td><th scope="row" class="w-[42%] py-px sm:w-1/3 sm:px-2"><span class="block rounded-sm py-1 text-ink bg-gold">Coins</span></th><td class="text-left"></td></tr>
+<tr data-act="luck" class="invisible bg-ink"><td class="text-right"></td><th scope="row" class="w-[42%] py-px sm:w-1/3 sm:px-2"><span class="block rounded-sm py-1 text-ink bg-luck">Luck</span></th><td class="text-left"></td></tr>
+</tbody></table>
+</div>
+<div class="row-start-4 mx-auto flex w-full max-w-md gap-3 pt-5 short:pt-2">
+<button type="button" id="skipBtn" class="btn btn-line mx-auto bg-ink">Skip</button>
+<button type="button" data-do="again" data-end class="btn btn-gold press flex-1">Rematch</button>
+<button type="button" data-do="home" data-end class="btn btn-line flex-1 bg-ink">Back</button>
 </div>
 </div>
 </section>
@@ -170,10 +193,10 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 <dialog id="menu" aria-label="Menu" class="w-[calc(100%-2.5rem)] max-w-xs rounded-md border-2 border-white bg-ink p-5 text-white">
 <p class="mb-4 font-display text-xl font-bold">Paused</p>
 <div class="grid gap-3">
-<button type="button" data-close class="press rounded-md bg-gold py-3.5 font-display text-sm font-bold uppercase tracking-wider text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">Resume</button>
-<button type="button" data-open="rules" class="mt-1 rounded-md border border-white/30 py-3.5 font-display text-sm uppercase tracking-wider transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">How to play</button>
-<button type="button" data-do="again" class="rounded-md border border-white/30 py-3.5 font-display text-sm uppercase tracking-wider transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">Restart</button>
-<button type="button" data-do="home" class="rounded-md border border-white/30 py-3.5 font-display text-sm uppercase tracking-wider transition-colors hover:border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white">Main menu</button>
+<button type="button" data-close class="btn btn-gold press mb-1">Resume</button>
+<button type="button" data-open="rules" class="btn btn-line">How to play</button>
+<button type="button" data-do="again" class="btn btn-line">Restart</button>
+<button type="button" data-do="home" class="btn btn-line">Main menu</button>
 </div>
 </dialog>
 
@@ -201,6 +224,7 @@ dialog::backdrop{background:rgb(18 10 38/.8)}
 </main>
 <script src="js/players.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/finale.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
