@@ -1,6 +1,7 @@
 /* Paper Pilot: Duel mode. Two planes on a still field, one on each half. Only the drops can eliminate the other plane.
    Loaded after the main game script in paper-pilot.html and before the game starts.
-   The player is the global plane `P` with the global inventory and timers. The computer is `foe`, with the same rules. */
+   The left player is the global plane `P` with the global inventory and timers. The right player is `foe`, with the same rules:
+   the computer, or a second person in Local PvP (two controllers, see "Controllers"). */
 window.DU = (() => {
   /* ---------- Rules, in one place for easy tuning ---------- */
   const SIZE = .8;                                        // plane size compared to the other modes
@@ -17,7 +18,7 @@ window.DU = (() => {
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility'];
   const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
 
-  let live = false, foe = null, z = ZN[0], t = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, trail = [], hudSig = '', won = false;
+  let live = false, human = false, foe = null, z = ZN[0], t = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, trail = [], hudSig = '', won = false;
   const on = () => game === 'duel' && live && state !== 'ready';
   const len = () => P.L0 * SIZE;
 
@@ -27,7 +28,7 @@ window.DU = (() => {
   const last = () => sizeAt(steps(t)) <= SHRINK.min;
   const field = (s = size) => {                           // the score bar stays above the walls
     const BAND = H * .068;
-    const k = KV(), top = (touch ? 48 : 60) * k - OY() + BAND, bot = H + OY() - BAND - H * .015;
+    const k = KV(), top = (touch ? 48 : human ? 84 : 60) * k - OY() + BAND, bot = H + OY() - BAND - H * .015;
     const w = (VW() / 2 - BAND - H * .015) * s, h = (bot - top) / 2 * s, x = VW() / 2, y = (top + bot) / 2;
     return { x0: x - w, x1: x + w, y0: y - h, y1: y + h, w };
   };
@@ -69,7 +70,7 @@ window.DU = (() => {
   };
   const covered = (x, y) => {                             // true if a control on the screen hides this place
     const k = KV(), g = P.L0 * .25 / k, X = x / k, Y = (y + OY()) / k;
-    return [itemsEl, joyEl, ui.fs, sndBtn].some(e => { const b = e.getBoundingClientRect(); return b.width && X > b.left - g && X < b.right + g && Y > b.top - g && Y < b.bottom + g; });
+    return [itemsEl, joyEl, ui.fs, sndBtn, ...slots].some(e => { const b = e.getBoundingClientRect(); return b.width && X > b.left - g && X < b.right + g && Y > b.top - g && Y < b.bottom + g; });
   };
   const mine = (o, right) => right ? o.x > line() : o.x <= line();
   function drop(right, k = pick()) {
@@ -86,20 +87,21 @@ window.DU = (() => {
       const me = near(P, 1, o.x, o.y, r), it = !me && near(foe, -1, o.x, o.y, r);
       if (!me && !it) return true;
       if (me && !can(o.k)) {
-        if (fullCd <= 0 && o.k !== 'extra') { fullCd = 2; toast(o.k === 'health' ? 'lives' : 'full'); }
+        if (!human && fullCd <= 0 && o.k !== 'extra') { fullCd = 2; toast(o.k === 'health' ? 'lives' : 'full'); }
         return true;
       }
       if (it && !foeCan(o.k)) return true;
       pops.push({ x: o.x, y: o.y, t: 0, c: o.k === 'health' ? '#FF7A7A' : COL[o.k], r: P.L0 * .21, a: rand(0, 6.283) });
       if (it) {
-        if (o.k === 'health') foe.lives++; else if (o.k === 'extra') foe.cap++; else foe.owned.push({ k: o.k, n: o.n });
+        if (o.k === 'health') foe.lives++; else if (o.k === 'extra') foe.cap++; else foe.owned.push({ k: o.k, n: o.n, slot: [0, 1, 2, 3, 4, 5, 6].find(i => !foe.owned.some(q => q.slot === i)) });
+        if (human) music.grab();
         return false;
       }
       music.grab();
-      if (o.k === 'health') { lives++; toast('health'); }
+      if (o.k === 'health') { lives++; if (!human) toast('health'); }
       else if (o.k === 'extra') {
-        const f = [3, 4, 5, 6].filter(i => !open.includes(i)), i = f.includes(o.key) ? o.key : f[0];
-        open.push(i); cap = open.length; sig = ''; toast('extra', KEYS[i]);
+        const f = [3, 4, 5, 6].filter(i => !open.includes(i)), i = !human && f.includes(o.key) ? o.key : f[0];
+        open.push(i); cap = open.length; sig = ''; if (!human) toast('extra', KEYS[i]);
       } else add(o.k, o.n);
       return false;
     });
@@ -130,13 +132,13 @@ window.DU = (() => {
     }
     deplete(it);
   }
-  function foeUse(k) {
-    const i = foe.owned.findIndex(o => o.k === k);
+  const foeUse = k => foeFire(foe.owned.findIndex(o => o.k === k));
+  function foeFire(i) {
     if (i < 0) return false;
-    const it = foe.owned.splice(i, 1)[0];
+    const it = foe.owned.splice(i, 1)[0], k = it.k;
     if (k === 'blast') { shoot(foe, -1, 1); music.use('blast'); }
-    else if (k === 'slow') { slowT = TM.slow = it.n; music.use('slow'); toast('msg', ['You are slowed', 'slow']); }
-    else { foe[k] = it.n; foe.TM[k] = it.n; }
+    else if (k === 'slow') { slowT = TM.slow = it.n; music.use('slow'); if (!human) toast('msg', ['You are slowed', 'slow']); }
+    else { foe[k] = it.n; foe.TM[k] = it.n; if (human) music.use(k); }
     return true;
   }
   function boom(x, y, by) {
@@ -151,7 +153,7 @@ window.DU = (() => {
     if ((by ? inv : foe.inv) > 0) return;
     if ((by ? shieldT : foe.shield) > 0) { music.bounce(); fx.push({ x: p.x, y: p.y, t: 0, c: '#95FF80' }); return; }
     burst(p.x, p.y, '#FFFFFF', 18, W * .3); shk = .3; hitT = .12; music.hit();
-    if (by) { inv = 1.4; lives--; dmg(); } else { foe.inv = 1.4; foe.lives--; }
+    if (by) { inv = 1.4; lives--; dmg(); } else { foe.inv = 1.4; foe.lives--; if (human) dmg(); }
     if (by ? !lives : !foe.lives) end(!by);
   }
   function fireworks(dt) {
@@ -207,9 +209,64 @@ window.DU = (() => {
   }
   const rate = o => Math.hypot(o.x - foe.x, o.y - foe.y) * (o.k === 'blast' ? .6 : o.k === 'health' ? .5 : 1);
 
+  /* ---------- Controllers: Local PvP. The first controller flies the left plane, the second one the right plane ---------- */
+  const BTN = [2, 0, 1, 3, 4, 5, 7], MENU = 9, DEAD = .18; // standard button numbers: one per slot, then Menu / Options
+  const seat = [null, null];                              // the controller number of each player. It stays when the other one disconnects
+  let mode = lsGet('pp-duel', 'cpu') === 'pvp' ? 'pvp' : 'cpu', was = {}, blocked = false, padSig = '';
+  const pvp = () => game === 'duel' && mode === 'pvp', ready = () => seat[0] !== null && seat[1] !== null;
+  function pads() {
+    let all = [];
+    try { blocked = false; all = [...navigator.getGamepads()].filter(g => g && g.connected && g.axes.length > 1 && g.buttons.length > 3 && !/motion|touchpad/i.test(g.id)); } catch (e) { blocked = true; }
+    seat.forEach((n, i) => { if (!all.some(g => g.index === n)) seat[i] = null; });
+    all.forEach(g => { const i = seat.indexOf(null); if (i >= 0 && !seat.includes(g.index)) seat[i] = g.index; });
+    return seat.map(n => n === null ? null : all.find(g => g.index === n));
+  }
+  const brand = g => /xbox|xinput|045e/i.test(g.id) ? 'Xbox' : /054c|dualsense|dualshock|playstation|wireless controller/i.test(g.id) ? 'PlayStation' : '';
+  const menuKey = () => { const b = new Set(kinds.map(k => k === 'PlayStation' ? 'Options' : 'Menu')); return [...b].join(' or '); };
+  let kinds = ['', ''];
+  function stick(g) {
+    let x = g.axes[0] || 0, y = g.axes[1] || 0;
+    const on = i => g.buttons[i] && g.buttons[i].pressed ? 1 : 0, dx = on(15) - on(14), dy = on(13) - on(12), m = Math.hypot(x, y), k = m < DEAD ? 0 : Math.min((m - DEAD) / (.95 - DEAD), 1) / m;
+    x *= k; y *= k;
+    if (dx || dy) { const l = Math.hypot(dx, dy); x = dx / l; y = dy / l; }
+    return [x, y];
+  }
+  function poll() {                                       // once per frame, also while the menu is open
+    if (!pvp()) return;
+    const G = pads(), now = {};
+    const hits = G.map(g => {
+      if (!g) return [];
+      const b = now[g.index] = g.buttons.map(q => q.pressed), p = was[g.index] || b;
+      return b.map((v, i) => v && !p[i]);
+    });
+    was = now; G.forEach((g, i) => { if (g) kinds[i] = brand(g); });
+    if (state === 'play' && human) {
+      if (!ready()) { pause(); return; }
+      G.forEach((g, i) => { const p = i ? foe : P, [x, y] = stick(g); p.sx = x; p.sy = y; });
+      BTN.forEach((b, i) => {
+        if (hits[0][b]) { const it = owned.find(o => o.slot === i); if (it) fire(it); }
+        if (hits[1][b] && state === 'play') foeFire(foe.owned.findIndex(o => o.slot === i));
+      });
+      if (hits.some(h => h[MENU]) && state === 'play') pause();
+      return;
+    }
+    if (ui.panel.hidden) return;
+    ui.btn.disabled = !ready();
+    if (state === 'paused') paused();
+    paintPads(G);
+    if (hits.some(h => h[MENU]) && ready()) ui.btn.click();
+  }
+  const aim = (p, B) => {                                 // the stick pulls the plane, like the joystick on a phone
+    p.tx = clamp(p.x + (p.sx || 0) * H * .3, B.minX, B.maxX); p.ty = clamp(p.y + (p.sy || 0) * H * .3, B.minY, B.maxY);
+  };
+  function paused() {
+    const gone = seat.indexOf(null), m = gone < 0 ? `Press ${menuKey()} to continue.` : `The controller of Player ${gone + 1} is disconnected. Turn it on and press a button.`;
+    if (ui.text.textContent !== m) ui.text.textContent = m;
+  }
+
   /* ---------- Match ---------- */
   function start() {
-    live = true; won = false; t = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; trail = []; hudSig = '';
+    live = true; human = pvp(); won = false; t = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; trail = []; hudSig = '';
     z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
@@ -217,18 +274,19 @@ window.DU = (() => {
     const f = field();
     P.x = P.tx = f.x0 + f.w * .4; foe.x = foe.tx = f.x1 - f.w * .4; P.y = P.ty = foe.y = foe.ty = (f.y0 + f.y1) / 2;
     [false, true].forEach(r => { drop(r, 'blast'); drop(r); });
+    P.sx = P.sy = 0;
     paint(); toast('msg', ['Hit the other plane with Blast', 'gold']);
   }
   function end(win) {
     won = win; state = 'over'; music.stopHum(); shieldT = slowT = magnetT = spaceT = agilityT = 0;
     const p = win ? foe : P, d = win ? 1 : -1;
     ball = { x: p.x, y: p.y, vx: d * W * .16, vy: -H * .55, r: 0, t: 0 };
-    if (win) music.zone(); else music.die();
+    if (win || human) music.zone(); else music.die();
     music.fade(); unlock(); stage.classList.remove('cursor-none');
     const b0 = ball, n = win ? lives : foe.lives, h = `${n} ${n === 1 ? 'heart' : 'hearts'}`, s = Math.floor(t);
     paintLevels();
-    ui.title.textContent = win ? 'You win' : 'You lose';
-    ui.text.textContent = `${win ? 'You had' : 'The computer had'} ${h} left after ${s} sec.`;
+    ui.title.textContent = human ? `Player ${win ? 1 : 2} wins` : win ? 'You win' : 'You lose';
+    ui.text.textContent = human ? `${h} left after ${s} sec. Press ${menuKey()} to duel again.` : `${win ? 'You had' : 'The computer had'} ${h} left after ${s} sec.`;
     ui.btn.textContent = 'Duel again'; menuBtn.hidden = false; setupEl.hidden = false;
     setTimeout(() => { if (state === 'over' && ball === b0) { ui.panel.hidden = false; ui.btn.focus(); } }, calm ? 0 : 1300);
   }
@@ -259,7 +317,7 @@ window.DU = (() => {
     AG += ((agilityT > 0 ? 1.5 : 1) - AG) * q; foe.AG += ((foe.agility > 0 ? 1.5 : 1) - foe.AG) * q;
     mid += (((spaceT > 0) - (foe.space > 0)) * .3 - mid) * q;
     const A = area(false), B = area(true);
-    steerIn(dt, A); think(dt);
+    if (human) { aim(P, A); aim(foe, B); } else { steerIn(dt, A); think(dt); }
     fly(P, A, AG, dt * (slowT > 0 ? .5 : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? .5 : 1), foe.G);
     if (magnetT > 0) pull(P, dt);
     if (foe.magnet > 0) pull(foe, dt);
@@ -334,25 +392,74 @@ window.DU = (() => {
   hud.className = 'pointer-events-none absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-4 [.touch_&]:top-1.5 [.touch_&]:gap-2';
   document.getElementById('timers').before(hud);
   const heart = v => `<svg class="h-7 w-7 ${v ? 'text-heart' : 'text-sky/25'} [.touch_&]:h-5 [.touch_&]:w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21 3.8 12.8a5 5 0 0 1 8.2-5.6 5 5 0 0 1 8.2 5.6Z"/></svg>`;
-  const side = (name, n, me, items) => `<div class="relative flex w-60 items-center gap-3 ${me ? 'justify-end' : 'flex-row-reverse justify-end'} [.touch_&]:w-40 [.touch_&]:gap-2"><p class="ink font-display text-xs uppercase tracking-wider [.touch_&]:text-[10px]">${name}</p><p class="flex" aria-label="${name}: ${n} of 3 hearts">${[0, 1, 2].map(i => heart(me ? 2 - i < n : i < n)).join('')}</p>${items ? `<p class="absolute left-0 top-full flex gap-1 pt-1 [.touch_&]:left-auto [.touch_&]:right-0" aria-label="Drops of the computer">${items.map(o => `<span class="relative grid h-6 w-6 place-items-center [.touch_&]:h-5 [.touch_&]:w-5"><span class="orb orb-${o.k} absolute inset-0 rounded-full"></span><svg class="relative h-3 w-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square" aria-hidden="true">${ICON[o.k]}</svg></span>`).join('')}</p>` : ''}</div>`;
+  const icon = (k, c) => `<span class="orb orb-${k} absolute ${c} rounded-full"></span><svg class="relative h-1/2 w-1/2 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square" aria-hidden="true">${ICON[k]}</svg>`;
+  const side = (name, n, me, items) => `<div class="relative flex w-60 items-center gap-3 ${me ? 'justify-end' : 'flex-row-reverse justify-end'} [.touch_&]:w-40 [.touch_&]:gap-2"><p class="ink font-display text-xs uppercase tracking-wider [.touch_&]:text-[10px]">${name}</p><p class="flex" aria-label="${name}: ${n} of 3 hearts">${[0, 1, 2].map(i => heart(me ? 2 - i < n : i < n)).join('')}</p>${items ? `<p class="absolute top-full flex gap-1 pt-1 ${me ? 'right-0' : human ? 'left-0' : 'left-0 [.touch_&]:left-auto [.touch_&]:right-0'}" aria-label="${human ? `Active drops of ${name}` : 'Drops of the computer'}">${items.map(o => `<span class="flex items-center gap-1"><span class="relative grid h-6 w-6 place-items-center [.touch_&]:h-5 [.touch_&]:w-5">${icon(o.k, 'inset-0')}</span>${human ? `<span class="ink min-w-5 font-display text-sm tabular-nums">${o.s}</span>` : ''}</span>`).join('')}</p>` : ''}</div>`;
+  const SHAPES = ['M6 6h12v12H6z', 'M6 6l12 12M18 6 6 18', 'M12 5a7 7 0 1 0 .01 0z', 'M12 5l8 14H4z'];
+  const key = (kind, i) => kind !== 'PlayStation' ? ['X', 'A', 'B', 'Y', 'LB', 'RB', 'RT'][i] : i > 3 ? ['L1', 'R1', 'R2'][i - 4] : `<svg class="h-4 w-4 [.touch_&]:h-3 [.touch_&]:w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="${SHAPES[i]}"/></svg>`;
+  const slots = ['left-6', 'right-6'].map((c, i) => {     // the slots of each player in Local PvP, with the button that uses each one
+    const e = document.createElement('div');
+    e.hidden = true; e.setAttribute('aria-label', `Slots of Player ${i + 1}`);
+    e.className = `pointer-events-none absolute top-3 ${c} flex gap-1 [.touch_&]:bottom-4 [.touch_&]:top-auto`;
+    hud.after(e);
+    return e;
+  });
+  const tile = (it, g) => `<span class="grid h-16 w-12 grid-rows-[1fr_auto] place-items-center rounded-md border-2 bg-deep py-1 [.touch_&]:h-12 [.touch_&]:w-10 [.touch_&]:py-0.5 ${it ? 'border-sky' : 'border-sky/30'}"><span class="relative grid h-8 w-8 place-items-center [.touch_&]:h-6 [.touch_&]:w-6">${it ? icon(it.k, 'inset-0') : ''}</span><span class="grid h-5 place-items-center font-display text-base leading-none [.touch_&]:h-4 [.touch_&]:text-xs ${it ? 'text-white' : 'text-sky/60'}">${g}</span></span>`;
+  let slotSig = '';
   function paintHud() {
-    const s = [lives, foe.lives, foe.owned.map(o => o.k), Math.floor(t)].join('|');
+    const act = human ? [[shieldT, slowT, magnetT, spaceT, agilityT], TIMED.map(k => foe[k])].map(T => TIMED.map((k, i) => ({ k, s: Math.ceil(T[i]) })).filter(o => o.s > 0)) : [null, foe.owned];
+    const s = [lives, foe.lives, JSON.stringify(act), Math.floor(t)].join('|');
+    if (human) {
+      const u = JSON.stringify([owned, foe.owned, open.length, foe.cap, kinds]);
+      if (u !== slotSig) {
+        slotSig = u;
+        [[owned, open.length], [foe.owned, foe.cap]].forEach(([l, n], p) => slots[p].innerHTML = Array.from({ length: n }, (_, i) => tile(l.find(o => o.slot === i), key(kinds[p], i))).join(''));
+      }
+    }
     if (s === hudSig) return;
     hudSig = s;
-    hud.innerHTML = side('You', lives, true) + `<p class="${clock}">${fmt(Math.floor(t))}</p>` + side('Computer', foe.lives, false, foe.owned);
+    hud.innerHTML = side(human ? 'Player 1' : 'You', lives, true, act[0]) + `<p class="${clock}">${fmt(Math.floor(t))}</p>` + side(human ? 'Player 2' : 'Computer', foe.lives, false, act[1]);
+  }
+  const box = document.createElement('fieldset'), padBox = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
+  box.className = 'grid grid-cols-2 gap-1 whitespace-nowrap [.touch_&]:grid-cols-[auto_auto] rounded-md border border-sky/30 p-1';
+  box.innerHTML = '<legend class="sr-only">Opponent</legend>' + [['cpu', 'Versus computer'], ['pvp', 'Local PvP']].map(([v, l]) => `<label class="cursor-pointer"><input type="radio" name="duel" value="${v}" class="peer sr-only"${v === mode ? ' checked' : ''}><span class="${SEG} [.touch_&]:text-[11px] [.touch_&]:tracking-normal">${l}</span></label>`).join('');
+  padBox.className = 'grid grid-cols-2 gap-2 [.touch_&]:col-span-2'; padBox.setAttribute('aria-live', 'polite');
+  skinsEl.before(box, padBox);
+  box.addEventListener('change', e => { mode = e.target.value; lsSet('pp-duel', mode); intro(); });
+  function paintPads(G) {                                 // a box lights up while its player holds a button
+    const s = G.map(g => g ? [brand(g), g.buttons.some(b => b.pressed)].join() : '-').join('|') + blocked;
+    if (s === padSig) return;
+    padSig = s;
+    padBox.innerHTML = blocked ? '<p class="col-span-2 rounded-md border border-sky/30 px-3 py-2 text-sm text-sky">This browser window blocks controllers. Open the game in Chrome, Edge or Safari.</p>'
+      : G.map((g, i) => `<p class="rounded-md border px-3 py-2 text-sm transition-colors [.touch_&]:py-1.5 [.touch_&]:text-xs ${g && g.buttons.some(b => b.pressed) ? 'border-white bg-sky/20' : 'border-sky/30'}"><span class="block font-display text-xs uppercase tracking-wider">Player ${i + 1}</span><span class="${g ? 'text-gold' : 'text-sky'}">${g ? `${brand(g)} controller`.trim().replace(/^c/, 'C') : 'Press a button'}</span></p>`).join('');
+  }
+  let ctlKeep = null;
+  function paintControls(two) {                           // the controls list of the menu
+    if (two && ctlKeep === null) {
+      ctlKeep = ctrlList.innerHTML;
+      ctrlList.innerHTML = row('Left stick', 'Steer. The D-pad works too.') + row('Buttons', 'Use the drop in the slot with that button') + row('Menu, Options', 'Start and pause') + row('F', 'Fullscreen');
+    } else if (!two && ctlKeep !== null) {
+      ctrlList.innerHTML = ctlKeep; ctlKeep = null;
+      if (touch) paintSteer();
+    }
   }
   function paint() {
     const duel = game === 'duel';
-    left.hidden = duel; hud.hidden = !(duel && live && state !== 'ready');
+    const two = pvp(), show = duel && live && state !== 'ready';
+    left.hidden = duel; hud.hidden = !show;
+    box.hidden = !duel; padBox.hidden = !two; ui.btn.disabled = two && !ready();
+    slots.forEach(e => e.hidden = !(show && human)); itemsEl.hidden = timersEl.hidden = vig.hidden = show && human; // the shading follows Player 1 only
+    if (touch) document.querySelector('input[name=msteer]').closest('fieldset').hidden = two;
+    paintControls(two); slotSig = padSig = '';
+    if (two) paintPads(pads());
     setLives();
-    puList.innerHTML = (duel ? HELP : PUPS).map(pupLi).join('');
+    puList.innerHTML = (duel ? HELP.map(h => two && h[0] === 'extra' ? ['extra', 'Extra', 'One more slot.'] : h) : PUPS).map(pupLi).join('');
     if (!hud.hidden) { hudSig = ''; paintHud(); }
     if (!duel) return;
     ui.title.textContent = 'Duel';
-    goalEl.textContent = 'Stay on your half, collect drops and hit the computer with Blast. The walls close in. Lose three hearts and you are out.';
+    goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. The walls close in. Lose three hearts and you are out.' : 'Stay on your half, collect drops and hit the computer with Blast. The walls close in. Lose three hearts and you are out.';
   }
   return {
-    on, start, update, draw, paint, fire, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
+    on, start, update, draw, paint, fire, poll, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
     resize(sx, sy) {
       if (!foe) return;
       foe.x *= sx; foe.y *= sy; foe.tx *= sx; foe.ty *= sy; foe.trail = []; trail = [];
