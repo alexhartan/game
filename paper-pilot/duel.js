@@ -9,6 +9,10 @@ window.DU = (() => {
   const SHRINK = { first: 20, every: 12, step: .11, min: .45, warn: 3, move: 1.2 };
   const DROPS = { every: 1.7, max: 3 };                   // one drop per half, this often, up to this many
   const ODDS = { blast: 6, agility: 2, slow: 1.5, magnet: 1.2, extra: .8, space: .8, shield: .7, health: .5 };
+  const TIME = { shield: [5, 10], agility: [5, 10], slow: [3, 5], magnet: [3, 5], space: [3, 5] }; // sec, from and to
+  const SLOW = .75;                                       // speed of a slowed plane
+  const MAGNET = { reach: 3.5, pull: 2.6 };               // in plane lengths. It pulls only the drops on the half of its owner
+  const SPACE = .15;                                      // how far the center line moves, as a part of one half
   const LATE = { shield: 0, health: 0, extra: 0 };        // odds after the last shrink, so that a duel always ends
   // the computer pilot. err: aim error in plane lengths. cd: sec between shots. see: part of the shots it notices. react: sec until it notices them
   const LEVELS = {
@@ -17,8 +21,8 @@ window.DU = (() => {
     hard: { err: 1, cd: [1, 2.2], see: .65, react: [.16, .36] } };
   const HELP = [
     ['blast', 'Blast', 'The only weapon. A hit costs one heart.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
-    ['slow', 'Slow-mo', 'The other plane moves at half speed.'], ['magnet', 'Magnet', 'Pulls drops, also from the other half.'],
-    ['space', 'Space', 'Your half gets larger, 5 to 10 sec.'], ['agility', 'Agility', 'Snappier steering, 5 to 10 sec.'],
+    ['slow', 'Slow-mo', 'The other plane is 25% slower, 3 to 5 sec.'], ['magnet', 'Magnet', 'Pulls drops on your half, 3 to 5 sec.'],
+    ['space', 'Space', 'Your half gets a bit larger, 3 to 5 sec.'], ['agility', 'Agility', 'Snappier steering, 5 to 10 sec.'],
     ['extra', 'Extra', 'Extra slot on Q, W, E or R.'], ['heart', 'Heart', '+1 life.']];
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility'];
   const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
@@ -83,7 +87,7 @@ window.DU = (() => {
     const B = area(right), p = right ? foe : P;
     let x, y, n = 0;
     do { x = rand(B.minX, B.maxX); y = rand(B.minY, B.maxY); } while (n++ < 20 && (covered(x, y) || Math.hypot(x - p.x, y - p.y) < len() * 1.3 || orbs.some(o => Math.hypot(x - o.x, y - o.y) < len() * .7)));
-    orbs.push({ x, y, k, ...(TIMED.includes(k) ? { n: 5 + Math.floor(Math.random() * 6) } : {}) });
+    orbs.push({ x, y, k, ...(TIME[k] ? { n: TIME[k][0] + Math.floor(Math.random() * (TIME[k][1] - TIME[k][0] + 1)) } : {}) });
     pops.push({ x, y, t: 0, c: k === 'health' ? '#FF7A7A' : COL[k], r: P.L0 * .21, a: 0 });
   }
   function collect(dt) {
@@ -114,10 +118,10 @@ window.DU = (() => {
   }
   const foeCan = k => k === 'health' ? foe.lives < 3 : k === 'extra' ? foe.cap < 7 : foe.owned.length < foe.cap;
   function pull(p, dt) {
-    const R = len() * 5, v = len() * 3.6 * cfg.mstr * dt;
+    const R = len() * MAGNET.reach, v = len() * MAGNET.pull * cfg.mstr * dt;
     orbs.forEach(o => {
       const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy);
-      if (d < R && d > 1 && (p === P ? can(o.k) : foeCan(o.k))) { const m = Math.min(v * (1 - .8 * d / R), d) / d; o.x += dx * m; o.y += dy * m; }
+      if (d < R && d > 1 && mine(o, p === foe) && (p === P ? can(o.k) : foeCan(o.k))) { const m = Math.min(v * (1 - .8 * d / R), d) / d; o.x += dx * m; o.y += dy * m; }
     });
   }
 
@@ -321,10 +325,10 @@ window.DU = (() => {
     ['shield', 'slow', 'magnet', 'space', 'agility', 'inv'].forEach(k => foe[k] = cut(foe[k]));
     const q = 1 - Math.exp(-dt / .35);
     AG += ((agilityT > 0 ? 1.5 : 1) - AG) * q; foe.AG += ((foe.agility > 0 ? 1.5 : 1) - foe.AG) * q;
-    mid += (((spaceT > 0) - (foe.space > 0)) * .3 - mid) * q;
+    mid += (((spaceT > 0) - (foe.space > 0)) * SPACE - mid) * q;
     const A = area(false), B = area(true);
     if (human) { aim(P, A); aim(foe, B); } else { steerIn(dt, A); think(dt); }
-    fly(P, A, AG, dt * (slowT > 0 ? .5 : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? .5 : 1), foe.G);
+    fly(P, A, AG, dt * (slowT > 0 ? SLOW : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? SLOW : 1), foe.G);
     if (magnetT > 0) pull(P, dt);
     if (foe.magnet > 0) pull(foe, dt);
     const f = field(), r = P.L0 * .25;
@@ -413,22 +417,23 @@ window.DU = (() => {
   const choice = (name, title, grid, items, now) => {    // a row of options in the menu
     const e = document.createElement('fieldset');
     e.className = `grid gap-1 whitespace-nowrap rounded-md border border-sky/30 p-1 ${grid}`;
-    e.innerHTML = `<legend class="sr-only">${title}</legend>` + items.map(([v, l]) => `<label class="cursor-pointer"><input type="radio" name="${name}" value="${v}" class="peer sr-only"${v === now ? ' checked' : ''}><span class="${SEG} [.touch_&]:text-[11px] [.touch_&]:tracking-normal">${l}</span></label>`).join('');
+    e.innerHTML = `<legend class="sr-only">${title}</legend>` + items.map(([v, l]) => `<label class="cursor-pointer"><input type="radio" name="${name}" value="${v}" class="peer sr-only"${v === now ? ' checked' : ''}><span class="${SEG} !text-[11px] !tracking-normal">${l}</span></label>`).join('');
     return e;
   };
-  const box = choice('duel', 'Opponent', 'grid-cols-2 [.touch_&]:grid-cols-[auto_auto]', [['cpu', 'Versus computer'], ['pvp', 'Local PvP']], mode);
+  const box = choice('duel', 'Opponent', 'grid-cols-[auto_auto]', [['cpu', 'VS computer'], ['pvp', 'Local PvP']], mode);
   const lvBox = choice('duel-level', 'Difficulty', 'grid-cols-3', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], level);
-  const padBox = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
-  padBox.className = 'grid grid-cols-2 gap-2 [.touch_&]:col-span-2'; padBox.setAttribute('aria-live', 'polite');
-  skinsEl.before(box, lvBox, padBox);
+  const padBox = document.createElement('div'), duo = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
+  padBox.className = 'grid grid-cols-2 gap-1 [.touch_&]:col-span-2 [.touch_&]:gap-2'; padBox.setAttribute('aria-live', 'polite');
+  duo.className = 'grid gap-2 min-[480px]:grid-cols-2 [.touch_&]:contents'; // one row: the opponent, then the difficulty or the controllers
+  duo.append(box, lvBox, padBox); skinsEl.before(duo);
   lvBox.addEventListener('change', e => { level = e.target.value; lsSet('pp-duel-level', level); });
   box.addEventListener('change', e => { mode = e.target.value; lsSet('pp-duel', mode); intro(); });
   function paintPads(G) {                                 // a box lights up while its player holds a button
     const s = G.map(g => g ? [brand(g), g.buttons.some(b => b.pressed)].join() : '-').join('|') + blocked;
     if (s === padSig) return;
     padSig = s;
-    padBox.innerHTML = blocked ? '<p class="col-span-2 rounded-md border border-sky/30 px-3 py-2 text-sm text-sky">This browser window blocks controllers. Open the game in Chrome, Edge or Safari.</p>'
-      : G.map((g, i) => `<p class="rounded-md border px-3 py-2 text-sm transition-colors [.touch_&]:py-1.5 [.touch_&]:text-xs ${g && g.buttons.some(b => b.pressed) ? 'border-white bg-sky/20' : 'border-sky/30'}"><span class="block font-display text-xs uppercase tracking-wider">Player ${i + 1}</span><span class="${g ? 'text-gold' : 'text-sky'}">${g ? `${brand(g)} controller`.trim().replace(/^c/, 'C') : 'Press a button'}</span></p>`).join('');
+    padBox.innerHTML = blocked ? '<p class="col-span-2 rounded-md border border-sky/30 px-2 py-1 text-xs leading-tight text-sky">This browser blocks controllers. Use Chrome, Edge or Safari.</p>'
+      : G.map((g, i) => `<p class="rounded-md border px-2 py-1 text-xs leading-tight transition-colors [.touch_&]:px-3 [.touch_&]:py-1.5 ${g && g.buttons.some(b => b.pressed) ? 'border-white bg-sky/20' : 'border-sky/30'}"><span class="block font-display text-[11px] uppercase">Player ${i + 1}</span><span class="${g ? 'text-gold' : 'text-sky'}">${g ? brand(g) || 'Connected' : 'Press a button'}</span></p>`).join('');
   }
   let ctlKeep = null;
   function paintControls(two) {                           // the controls list of the menu
@@ -444,7 +449,7 @@ window.DU = (() => {
     const duel = game === 'duel';
     const two = pvp(), show = duel && live && state !== 'ready';
     left.hidden = duel; hud.hidden = !show;
-    box.hidden = !duel; lvBox.hidden = !duel || two; padBox.hidden = !two; ui.btn.disabled = two && !ready();
+    duo.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready();
     slots.forEach(e => e.hidden = !(show && human)); itemsEl.hidden = timersEl.hidden = vig.hidden = show && human; // the shading follows Player 1 only
     if (touch) document.querySelector('input[name=msteer]').closest('fieldset').hidden = two;
     paintControls(two); slotSig = padSig = '';
