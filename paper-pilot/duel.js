@@ -10,6 +10,11 @@ window.DU = (() => {
   const DROPS = { every: 1.7, max: 3 };                   // one drop per half, this often, up to this many
   const ODDS = { blast: 6, agility: 2, slow: 1.5, magnet: 1.2, extra: .8, space: .8, shield: .7, health: .5 };
   const LATE = { shield: 0, health: 0, extra: 0 };        // odds after the last shrink, so that a duel always ends
+  // the computer pilot. err: aim error in plane lengths. cd: sec between shots. see: part of the shots it notices. react: sec until it notices them
+  const LEVELS = {
+    easy: { err: 2.6, cd: [2.2, 4], see: .3, react: [.3, .6] },
+    normal: { err: 1.7, cd: [1.5, 3], see: .5, react: [.22, .46] },
+    hard: { err: 1, cd: [1, 2.2], see: .65, react: [.16, .36] } };
   const HELP = [
     ['blast', 'Blast', 'The only weapon. A hit costs one heart.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
     ['slow', 'Slow-mo', 'The other plane moves at half speed.'], ['magnet', 'Magnet', 'Pulls drops, also from the other half.'],
@@ -18,7 +23,8 @@ window.DU = (() => {
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility'];
   const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
 
-  let live = false, human = false, foe = null, z = ZN[0], t = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, trail = [], hudSig = '', won = false;
+  let level = lsGet('pp-duel-level', 'normal'), live = false, human = false, foe = null, z = ZN[0], t = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, hudSig = '', won = false;
+  if (!LEVELS[level]) level = 'normal';
   const on = () => game === 'duel' && live && state !== 'ready';
   const len = () => P.L0 * SIZE;
 
@@ -116,8 +122,8 @@ window.DU = (() => {
   }
 
   /* ---------- Power-ups ---------- */
-  function shoot(p, dir, by) {
-    const L = len(), a = clamp((p.a || 0) * 1.5, -.52, .52), ux = Math.cos(a) * dir, uy = Math.sin(a);
+  function shoot(p, dir, by) {                            // straight ahead: the angle of the shot is the angle of the plane
+    const L = len(), a = p.a || 0, ux = Math.cos(a) * dir, uy = Math.sin(a);
     bolts.push({ by, x: p.x + L * .5 * ux, y: p.y + L * .5 * uy, ux, uy, d: 0, h0: L * .15, h: L * .15, t: 0 });
     shk = .1;
   }
@@ -171,15 +177,15 @@ window.DU = (() => {
 
   /* ---------- Computer pilot ---------- */
   function think(dt) {
-    const L = len(), B = area(true), v = VW() * BOLT, has = k => foe.owned.some(o => o.k === k);
+    const L = len(), B = area(true), v = VW() * BOLT, Q = LEVELS[level], has = k => foe.owned.some(o => o.k === k);
     foe.cd -= dt; foe.useCd -= dt; foe.errT -= dt;
-    if (foe.errT <= 0) { foe.errT = rand(.5, 1); foe.err = rand(-1, 1) * L; foe.lead = rand(0, .3); }
+    if (foe.errT <= 0) { foe.errT = rand(.5, 1); foe.err = rand(-Q.err, Q.err) * L; foe.lead = rand(0, .3); }
     if ((foe.th -= dt) > 0) return;
     foe.th = .08;
     let danger = null;
     bolts.forEach(b => {
       if (b.by) return;
-      b.seen ??= Math.random() < .65 ? b.t + rand(.16, .36) : 1e9;
+      b.seen ??= Math.random() < Q.see ? b.t + rand(...Q.react) : 1e9;
       const s = (foe.x - b.x) / (b.ux * v);
       if (b.t < b.seen || s < -.06) return;
       const y = b.y + b.uy * v * s, need = L * .5 + b.h;
@@ -198,8 +204,8 @@ window.DU = (() => {
     else if (o) { foe.tx = o.x; foe.ty = o.y; if (foe.hunt > 2.6) foe.hunt = 0; }
     else { foe.tx = B.minX + (B.maxX - B.minX) * (.5 + .3 * Math.sin(t * .7)); foe.ty = armed ? aim : (B.minY + B.maxY) / 2 + (B.maxY - B.minY) * .35 * Math.sin(t * 1.3); }
     if (armed && foe.cd <= 0 && (shieldT <= 0 || foe.owned.length >= foe.cap)) {
-      const y = foe.y + Math.tan(clamp(foe.a * 1.5, -.52, .52)) * (foe.x - P.x);
-      if (Math.abs(y - P.y - foe.err) < L * .3) { foeUse('blast'); foe.cd = rand(1, 2.2); foe.hunt = 0; return; }
+      const y = foe.y + Math.tan(foe.a) * (foe.x - P.x);
+      if (Math.abs(y - P.y - foe.err) < L * .3) { foeUse('blast'); foe.cd = rand(...Q.cd); foe.hunt = 0; return; }
     }
     if (foe.useCd <= 0) {
       const k = ['magnet', 'space', 'agility', ...(armed && slowT <= 0 ? ['slow'] : []), ...(foe.lives < 2 ? ['shield'] : [])].find(has) || (!armed && foe.owned.length >= foe.cap && foe.owned[0].k);
@@ -266,11 +272,11 @@ window.DU = (() => {
 
   /* ---------- Match ---------- */
   function start() {
-    live = true; human = pvp(); won = false; t = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; trail = []; hudSig = '';
+    live = true; human = pvp(); won = false; t = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
     z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
-    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, inv: 0, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, trail: [], cd: 2.5, useCd: 1, errT: 0, err: 0, lead: 0, th: 0, hunt: 0 };
+    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, inv: 0, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: 2.5, useCd: 1, errT: 0, err: 0, lead: 0, th: 0, hunt: 0 };
     const f = field();
     P.x = P.tx = f.x0 + f.w * .4; foe.x = foe.tx = f.x1 - f.w * .4; P.y = P.ty = foe.y = foe.ty = (f.y0 + f.y1) / 2;
     [false, true].forEach(r => { drop(r, 'blast'); drop(r); });
@@ -329,7 +335,6 @@ window.DU = (() => {
       dropT = DROPS.every;
       [false, true].forEach(right => { if (orbs.filter(o => mine(o, right)).length < DROPS.max) drop(right); });
     }
-    [[P, trail], [foe, foe.trail]].forEach(([p, T]) => { T.push([p.x, p.y, t]); while (T[0][2] < t - .4) T.shift(); });
     paintHud();
   }
 
@@ -339,19 +344,6 @@ window.DU = (() => {
     [[a + c, b], [d - c, b], [d, b + c], [d, e - c], [d - c, e], [a + c, e], [a, e - c], [a, b + c]].forEach(([x, y], i) => cx[i ? 'lineTo' : 'moveTo'](x, y));
     cx.closePath();
   };
-  function tail(T, dir, color) {
-    if (T.length < 3) return;
-    const L = len(), n = T.length;
-    cx.fillStyle = color; cx.globalAlpha = .4;
-    [-.07, .07].forEach(k => {
-      const h = L * .016, at = ([x, y]) => [x - dir * L * .4, y + k * L];
-      cx.beginPath();
-      T.forEach((p, i) => { const [x, y] = at(p); cx[i ? 'lineTo' : 'moveTo'](x, y - h * i / n); });
-      for (let i = n - 1; i >= 0; i--) { const [x, y] = at(T[i]); cx.lineTo(x, y + h * i / n); }
-      cx.fill();
-    });
-    cx.globalAlpha = 1;
-  }
   const blink = v => v > 0 && state === 'play' && Math.floor(v * 10) % 2;
   function drawFoe() {
     const o = { x: P.x, y: P.y, a: P.a, L: P.L, lift: P.lift }, T = [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy];
@@ -377,7 +369,6 @@ window.DU = (() => {
     [...z.b, z.rock].forEach((c, i) => { cx.fillStyle = c; cx.beginPath(); all(); frame(f, i * H * .017); cx.fill('evenodd'); });
     props(); guide();
     const lost = state === 'over';
-    if (!lost) { tail(trail, 1, skin() ? COL[skin()] : z.b[0]); tail(foe.trail, -1, '#8A92A0'); }
     const s = spaceT; spaceT = 0;                         // the Space effect is the moved center line
     if (!(lost && won)) drawFoe();
     if (!(lost && !won)) { if (!lost) auraBack(); plane(blink(inv) ? z.b[1] : 0); if (!lost) auraFront(); }
@@ -419,11 +410,18 @@ window.DU = (() => {
     hudSig = s;
     hud.innerHTML = side(human ? 'Player 1' : 'You', lives, true, act[0]) + `<p class="${clock}">${fmt(Math.floor(t))}</p>` + side(human ? 'Player 2' : 'Computer', foe.lives, false, act[1]);
   }
-  const box = document.createElement('fieldset'), padBox = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
-  box.className = 'grid grid-cols-2 gap-1 whitespace-nowrap [.touch_&]:grid-cols-[auto_auto] rounded-md border border-sky/30 p-1';
-  box.innerHTML = '<legend class="sr-only">Opponent</legend>' + [['cpu', 'Versus computer'], ['pvp', 'Local PvP']].map(([v, l]) => `<label class="cursor-pointer"><input type="radio" name="duel" value="${v}" class="peer sr-only"${v === mode ? ' checked' : ''}><span class="${SEG} [.touch_&]:text-[11px] [.touch_&]:tracking-normal">${l}</span></label>`).join('');
+  const choice = (name, title, grid, items, now) => {    // a row of options in the menu
+    const e = document.createElement('fieldset');
+    e.className = `grid gap-1 whitespace-nowrap rounded-md border border-sky/30 p-1 ${grid}`;
+    e.innerHTML = `<legend class="sr-only">${title}</legend>` + items.map(([v, l]) => `<label class="cursor-pointer"><input type="radio" name="${name}" value="${v}" class="peer sr-only"${v === now ? ' checked' : ''}><span class="${SEG} [.touch_&]:text-[11px] [.touch_&]:tracking-normal">${l}</span></label>`).join('');
+    return e;
+  };
+  const box = choice('duel', 'Opponent', 'grid-cols-2 [.touch_&]:grid-cols-[auto_auto]', [['cpu', 'Versus computer'], ['pvp', 'Local PvP']], mode);
+  const lvBox = choice('duel-level', 'Difficulty', 'grid-cols-3', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], level);
+  const padBox = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
   padBox.className = 'grid grid-cols-2 gap-2 [.touch_&]:col-span-2'; padBox.setAttribute('aria-live', 'polite');
-  skinsEl.before(box, padBox);
+  skinsEl.before(box, lvBox, padBox);
+  lvBox.addEventListener('change', e => { level = e.target.value; lsSet('pp-duel-level', level); });
   box.addEventListener('change', e => { mode = e.target.value; lsSet('pp-duel', mode); intro(); });
   function paintPads(G) {                                 // a box lights up while its player holds a button
     const s = G.map(g => g ? [brand(g), g.buttons.some(b => b.pressed)].join() : '-').join('|') + blocked;
@@ -446,7 +444,7 @@ window.DU = (() => {
     const duel = game === 'duel';
     const two = pvp(), show = duel && live && state !== 'ready';
     left.hidden = duel; hud.hidden = !show;
-    box.hidden = !duel; padBox.hidden = !two; ui.btn.disabled = two && !ready();
+    box.hidden = !duel; lvBox.hidden = !duel || two; padBox.hidden = !two; ui.btn.disabled = two && !ready();
     slots.forEach(e => e.hidden = !(show && human)); itemsEl.hidden = timersEl.hidden = vig.hidden = show && human; // the shading follows Player 1 only
     if (touch) document.querySelector('input[name=msteer]').closest('fieldset').hidden = two;
     paintControls(two); slotSig = padSig = '';
@@ -459,10 +457,10 @@ window.DU = (() => {
     goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. The walls close in. Lose three hearts and you are out.' : 'Stay on your half, collect drops and hit the computer with Blast. The walls close in. Lose three hearts and you are out.';
   }
   return {
-    on, start, update, draw, paint, fire, poll, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
+    on, levels: LEVELS, start, update, draw, paint, fire, poll, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
     resize(sx, sy) {
       if (!foe) return;
-      foe.x *= sx; foe.y *= sy; foe.tx *= sx; foe.ty *= sy; foe.trail = []; trail = [];
+      foe.x *= sx; foe.y *= sy; foe.tx *= sx; foe.ty *= sy;
       bolts.forEach(b => { b.x *= sx; b.y *= sy; });
     }
   };
