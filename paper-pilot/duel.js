@@ -8,7 +8,8 @@ window.DU = (() => {
   const BOLT = .8;                                        // Blast speed, in field views per sec
   const SHRINK = { first: 20, every: 12, step: .11, min: .45, warn: 3, move: 1.2 };
   const DROPS = { every: 1.7, max: 3 };                   // one drop per half, this often, up to this many
-  const ODDS = { blast: 6, agility: 2, slow: 1.5, magnet: 1.2, extra: .8, space: .8, shield: .7, health: .5 };
+  const ODDS = { blast: 6, agility: 2, slow: 1.5, magnet: 1.2, extra: .8, space: .8, swap: .8, shield: .7, health: .5 };
+  const INSET = .9, EDGE = 1.2;                           // in plane lengths. INSET: drops stay this far from the walls. EDGE: how hard the plane can push against its limits
   const TIME = { shield: [5, 10], agility: [5, 10], slow: [2, 4], magnet: [3, 5], space: [2, 4] }; // sec, from and to
   const SLOW = .88;                                       // speed of a slowed plane
   const MAGNET = { reach: 3.5, pull: 2.6 };               // in plane lengths. It pulls only the drops on the half of its owner
@@ -19,17 +20,22 @@ window.DU = (() => {
   // cd: time between shots. aim: it points at you this long before it fires. err: aim error in radians. bolt: speed of its shots
   const LEVELS = {
     easy: { fly: .55, plan: [.8, 1.5], rest: [.8, 1.9], slip: .42, see: .15, react: [.4, .7], use: [6, 11], cd: [4, 7], aim: .75, err: .28, bolt: .62 },
-    normal: { fly: .68, plan: [.5, 1], rest: [.5, 1.2], slip: .28, see: .3, react: [.3, .55], use: [4, 7], cd: [2.8, 5], aim: .6, err: .19, bolt: .75 },
-    hard: { fly: .8, plan: [.35, .75], rest: [.25, .7], slip: .16, see: .45, react: [.22, .45], use: [2.5, 5], cd: [2, 3.8], aim: .45, err: .14, bolt: .85 } };
+    normal: { fly: .75, plan: [.42, .85], rest: [.35, .9], slip: .22, see: .38, react: [.26, .5], use: [3, 6], cd: [2.2, 4.2], aim: .52, err: .16, bolt: .8 },
+    hard: { fly: .92, plan: [.25, .55], rest: [.1, .35], slip: .08, see: .6, react: [.16, .35], use: [1.5, 3.5], cd: [1.1, 2.4], aim: .34, err: .1, bolt: .95 } };
+  // the tuning menu of Duel (T): key, label, from, to. 1 = the rules above. All of them apply to both planes
+  const TUNE = [['drops', 'Drop density', .5, 2], ['blast', 'Blast share', .5, 2], ['shrink', 'Shrink speed', 0, 3], ['shot', 'Blast speed', .5, 2], ['agility', 'Plane agility', .5, 2]];
+  const tn = Object.fromEntries(TUNE.map(q => [q[0], 1]));
+  try { const v = JSON.parse(lsGet('pp-duel-tune', '{}')); TUNE.forEach(([k, , a, b]) => { if (v[k] >= a && v[k] <= b) tn[k] = +v[k]; }); } catch (e) {}
   const HELP = [
     ['blast', 'Blast', 'The only weapon. It flies where the arrow points.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
     ['slow', 'Slow-mo', 'The other plane is 12% slower, 2 to 4 sec.'], ['magnet', 'Magnet', 'Pulls drops on your half, 3 to 5 sec.'],
     ['space', 'Space', 'Your half gets a bit larger, 2 to 4 sec.'], ['agility', 'Agility', 'Snappier steering, 5 to 10 sec.'],
+    ['swap', 'Swap', 'You and the other plane trade all held drops.'],
     ['extra', 'Extra', 'Extra slot on Q, W, E or R.'], ['heart', 'Heart', '+1 life.']];
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility'];
   const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
 
-  let level = lsGet('pp-duel-level', 'normal'), live = false, human = false, foe = null, z = ZN[0], t = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, hudSig = '', won = false;
+  let level = lsGet('pp-duel-level', 'normal'), live = false, human = false, foe = null, z = ZN[0], t = 0, st = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, hudSig = '', won = false;
   if (!LEVELS[level]) level = 'normal';
   const on = () => game === 'duel' && live && state !== 'ready';
   const len = () => P.L0 * SIZE;
@@ -37,7 +43,7 @@ window.DU = (() => {
   /* ---------- Field ---------- */
   const steps = s => s < SHRINK.first ? 0 : 1 + Math.floor((s - SHRINK.first) / SHRINK.every);
   const sizeAt = n => Math.max(SHRINK.min, 1 - SHRINK.step * n);
-  const last = () => sizeAt(steps(t)) <= SHRINK.min;
+  const last = () => sizeAt(steps(st)) <= SHRINK.min;
   const field = (s = size) => {                           // the score bar stays above the walls
     const BAND = H * .068;
     const k = KV(), top = (touch ? 48 : human ? 84 : 60) * k - OY() + BAND, bot = H + OY() - BAND - H * .015;
@@ -56,11 +62,11 @@ window.DU = (() => {
 
   /* ---------- Flight: the same handling as the other modes, for both planes ---------- */
   function fly(p, B, ag, dt, g) {
-    const R = H * .3, dx = p.tx - p.x, dy = p.ty - p.y, k = Math.min(1, R / (Math.hypot(dx, dy) || 1)), px = dx * k, py = dy * k, e = 1 - Math.exp(-dt / .08);
+    const R = H * .3, m = len() * EDGE, dx = p.tx - p.x, dy = p.ty - p.y, k = Math.min(1, R / (Math.hypot(dx, dy) || 1)), px = dx * k, py = dy * k, e = 1 - Math.exp(-dt / .08);
     g.x += (px - g.x) * e; g.y += (py - g.y) * e;
-    const a = eff('agility', .2) * ag, wx = a / (.9 * eff('inertia', .1)), wy = a / (.6 * eff('inertia', .1) * eff('vinertia', .1));
-    p.vx += (wx * wx * (clamp(p.x + px * GAIN, B.minX, B.maxX) - p.x) - 2 * wx * p.vx) * dt;
-    p.vy += (wy * wy * (clamp(p.y + py * GAIN, B.minY, B.maxY) - p.y) * cfg.vspeed * eff('vinertia', .1) - 2 * wy * p.vy) * dt;
+    const a = eff('agility', .2) * ag * tn.agility, wx = a / (.9 * eff('inertia', .1)), wy = a / (.6 * eff('inertia', .1) * eff('vinertia', .1));
+    p.vx += (wx * wx * (clamp(p.x + px * GAIN, B.minX - m, B.maxX + m) - p.x) - 2 * wx * p.vx) * dt;
+    p.vy += (wy * wy * (clamp(p.y + py * GAIN, B.minY - m, B.maxY + m) - p.y) * cfg.vspeed * eff('vinertia', .1) - 2 * wy * p.vy) * dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
     inside(p, B);
     p.lift += ((p.y - B.minY) / Math.max(B.maxY - B.minY, 1) - p.lift) * (1 - Math.exp(-dt / .06));
@@ -76,7 +82,7 @@ window.DU = (() => {
 
   /* ---------- Drops ---------- */
   const pick = () => {
-    const w = Object.entries(ODDS).map(([k, v]) => [k, last() && k in LATE ? LATE[k] : v]);
+    const w = Object.entries(ODDS).map(([k, v]) => [k, last() && k in LATE ? LATE[k] : k === 'blast' ? v * tn.blast : v]);
     let r = Math.random() * w.reduce((s, q) => s + q[1], 0);
     return (w.find(q => (r -= q[1]) < 0) || w[0])[0];
   };
@@ -85,8 +91,12 @@ window.DU = (() => {
     return [itemsEl, joyEl, ui.fs, sndBtn, ...slots].some(e => { const b = e.getBoundingClientRect(); return b.width && X > b.left - g && X < b.right + g && Y > b.top - g && Y < b.bottom + g; });
   };
   const mine = (o, right) => right ? o.x > line() : o.x <= line();
+  const zone = right => {                                 // where drops can be: away from the walls and from the center line
+    const f = field(), m = line(), a = right ? m : f.x0, b = right ? f.x1 : m, x = Math.min(len() * INSET, (b - a) * .3), y = Math.min(len() * INSET, (f.y1 - f.y0) * .22);
+    return { minX: a + x, maxX: b - x, minY: f.y0 + y, maxY: f.y1 - y };
+  };
   function drop(right, k = pick()) {
-    const B = area(right), p = right ? foe : P;
+    const B = zone(right), p = right ? foe : P;
     let x, y, n = 0;
     do { x = rand(B.minX, B.maxX); y = rand(B.minY, B.maxY); } while (n++ < 20 && (covered(x, y) || Math.hypot(x - p.x, y - p.y) < len() * 1.3 || orbs.some(o => Math.hypot(x - o.x, y - o.y) < len() * .7)));
     orbs.push({ x, y, k, ...(TIME[k] ? { n: TIME[k][0] + Math.floor(Math.random() * (TIME[k][1] - TIME[k][0] + 1)) } : {}) });
@@ -137,18 +147,29 @@ window.DU = (() => {
     if (state !== 'play') return;
     music.use(it.k);
     if (it.k === 'blast') shoot(P, 1, 0);
+    else if (it.k === 'swap') { /* after it leaves its slot */ }
     else if (it.k === 'slow') { foe.slow = it.n; foe.TM.slow = it.n; }
     else {
       TM[it.k] = it.n; skinK = it.k;
       if (it.k === 'shield') shieldT = it.n; else if (it.k === 'magnet') magnetT = it.n; else if (it.k === 'space') spaceT = it.n; else agilityT = it.n;
     }
     deplete(it);
+    if (it.k === 'swap') swap(0);
+  }
+  function swap(by) {                                     // both planes trade their held drops. What does not fit stays with its owner
+    const a = owned.slice().sort((p, q) => p.slot - q.slot), b = foe.owned.slice().sort((p, q) => p.slot - q.slot);
+    const L = b.slice(0, open.length).concat(a.slice(foe.cap)), R = a.slice(0, foe.cap).concat(b.slice(open.length)), keys = open.slice().sort((p, q) => p - q);
+    owned = L.map((o, i) => ({ t: 0, ...o, slot: keys[i] })); foe.owned = R.map((o, i) => ({ k: o.k, n: o.n, slot: i }));
+    sel = 0; sig = '';
+    [P, foe].forEach(p => fx.push({ x: p.x, y: p.y, t: 0, c: COL.swap }));
+    if (!human) toast('msg', [by ? 'The computer swapped the drops' : 'Drops swapped', 'swap']);
   }
   const foeUse = k => foeFire(foe.owned.findIndex(o => o.k === k));
   function foeFire(i) {
     if (i < 0) return false;
     const it = foe.owned.splice(i, 1)[0], k = it.k;
     if (k === 'blast') { shoot(foe, -1, 1); music.use('blast'); }
+    else if (k === 'swap') { music.use('swap'); swap(1); }
     else if (k === 'slow') { slowT = TM.slow = it.n; music.use('slow'); if (!human) toast('msg', ['You are slowed', 'slow']); }
     else { foe[k] = it.n; foe.TM[k] = it.n; if (human) music.use(k); }
     return true;
@@ -162,16 +183,16 @@ window.DU = (() => {
   }
   function hurt(by) {
     const p = by ? P : foe;
-    if ((by ? inv : foe.inv) > 0) return;
+    if (state !== 'play') return;                         // no immunity after a hit: three shots in a row can win
     if ((by ? shieldT : foe.shield) > 0) { music.bounce(); fx.push({ x: p.x, y: p.y, t: 0, c: '#95FF80' }); return; }
     burst(p.x, p.y, '#FFFFFF', 18, W * .3); shk = .3; hitT = .12; music.hit();
-    if (by) { inv = 1.4; lives--; dmg(); } else { foe.inv = 1.4; foe.lives--; if (human) dmg(); }
+    if (by) { lives--; dmg(); } else { foe.lives--; foe.rest = foe.plan = 0; foe.goal = null; if (human) dmg(); }
     if (by ? !lives : !foe.lives) end(!by);
   }
   function fireworks(dt) {
     const f = field();
     bolts.forEach(b => {
-      const v = VW() * BOLT * (b.k || 1) * dt;
+      const v = VW() * BOLT * tn.shot * (b.k || 1) * dt;
       b.t += dt;
       for (let i = 0; i < 3 && !b.dead; i++) {
         b.x += b.ux * v / 3; b.y += b.uy * v / 3; b.d += v / 3; b.h = b.h0 + b.d * .02;
@@ -184,11 +205,11 @@ window.DU = (() => {
 
   /* ---------- Computer pilot ---------- */
   function think(dt) {
-    const L = len(), B = area(true), v = VW() * BOLT, Q = LEVELS[level], has = k => foe.owned.some(o => o.k === k);
+    const L = len(), B = area(true), v = VW() * BOLT * tn.shot, Q = LEVELS[level], has = k => foe.owned.some(o => o.k === k);
     const stay = () => { foe.tx = foe.x; foe.ty = foe.y; };
     foe.cd -= dt; foe.useCd -= dt; foe.dodge -= dt;
-    if (foe.owned.length + foe.cap + foe.lives !== foe.had) { // it got or used something: a short pause
-      foe.had = foe.owned.length + foe.cap + foe.lives; foe.rest = rand(...Q.rest); foe.goal = null;
+    if (foe.owned.length + foe.cap !== foe.had) {         // it got or used something: a short pause
+      foe.had = foe.owned.length + foe.cap; foe.rest = rand(...Q.rest); foe.goal = null;
     }
     if (foe.aimT > 0) {                                   // it turns its arrow to you, then it fires
       foe.tx = foe.x + foe.ax * H * .3; foe.ty = foe.y + foe.ay * H * .3;
@@ -205,7 +226,7 @@ window.DU = (() => {
         const y = b.y + b.uy * v * s, need = L * .5 + b.h;
         if (Math.abs(foe.y - y) < need && (!danger || s < danger.s)) danger = { s, y, need };
       });
-      if (danger && foe.inv <= 0 && foe.shield <= 0) {
+      if (danger && foe.shield <= 0) {
         let d = foe.y > danger.y ? 1 : -1;
         if (d > 0 ? danger.y + danger.need > B.maxY : danger.y - danger.need < B.minY) d = -d;
         foe.tx = foe.x; foe.ty = danger.y + d * danger.need * 1.6; foe.dodge = .5; foe.goal = null;
@@ -223,7 +244,7 @@ window.DU = (() => {
         return;
       }
       if (foe.useCd <= 0) {
-        const k = ['magnet', 'space', 'agility', 'slow', ...(foe.lives < 2 ? ['shield'] : [])].find(has) || (!has('blast') && foe.owned.length >= foe.cap && foe.owned[0].k);
+        const k = [...(worth(owned) > worth(foe.owned) + 1 ? ['swap'] : []), 'magnet', 'space', 'agility', 'slow', ...(foe.lives < 2 ? ['shield'] : [])].find(has) || (!has('blast') && foe.owned.length >= foe.cap && foe.owned[0].k);
         if (k) foeUse(k);
         foe.useCd = rand(...Q.use);
       }
@@ -231,6 +252,7 @@ window.DU = (() => {
     }
     foe.tx = foe.goal.x; foe.ty = foe.goal.y;
   }
+  const worth = l => l.reduce((n, o) => n + (o.k === 'swap' ? 0 : o.k === 'blast' ? 2 : 1), 0);
   const rate = o => Math.hypot(o.x - foe.x, o.y - foe.y) * (o.k === 'blast' ? .6 : o.k === 'health' ? .5 : 1);
 
   /* ---------- Controllers: Local PvP. The first controller flies the left plane, the second one the right plane ---------- */
@@ -290,11 +312,11 @@ window.DU = (() => {
 
   /* ---------- Match ---------- */
   function start() {
-    live = true; human = pvp(); won = false; t = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
+    live = true; human = pvp(); inv = 0; won = false; t = st = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
     z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
-    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, inv: 0, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: LEVELS[level].cd[0], useCd: LEVELS[level].use[0], aimT: 0, ax: 0, ay: 0, had: 6, rest: .6, plan: 0, dodge: 0, goal: null };
+    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: LEVELS[level].cd[0], useCd: LEVELS[level].use[0], aimT: 0, ax: 0, ay: 0, had: 3, rest: .6, plan: 0, dodge: 0, goal: null };
     const f = field();
     P.x = P.tx = f.x0 + f.w * .4; foe.x = foe.tx = f.x1 - f.w * .4; P.y = P.ty = foe.y = foe.ty = (f.y0 + f.y1) / 2;
     [false, true].forEach(r => { drop(r, 'blast'); drop(r); });
@@ -330,13 +352,13 @@ window.DU = (() => {
       return;
     }
     if (state !== 'play') return;
-    const n0 = steps(t); t += dt; flown = t;
-    const n = steps(t), to = sizeAt(n);
+    const n0 = steps(st); t += dt; st += dt * tn.shrink; flown = t;
+    const n = steps(st), to = sizeAt(n);
     if (n !== n0 && sizeAt(n0) > to) music.thud();
     size = Math.max(to, size - SHRINK.step / SHRINK.move * dt);
     const cut = (v, k = dt) => Math.max(0, v - k);
-    shieldT = cut(shieldT); slowT = cut(slowT); magnetT = cut(magnetT); spaceT = cut(spaceT); agilityT = cut(agilityT); inv = cut(inv);
-    ['shield', 'slow', 'magnet', 'space', 'agility', 'inv'].forEach(k => foe[k] = cut(foe[k]));
+    shieldT = cut(shieldT); slowT = cut(slowT); magnetT = cut(magnetT); spaceT = cut(spaceT); agilityT = cut(agilityT);
+    TIMED.forEach(k => foe[k] = cut(foe[k]));
     const q = 1 - Math.exp(-dt / .35);
     AG += ((agilityT > 0 ? 1.5 : 1) - AG) * q; foe.AG += ((foe.agility > 0 ? 1.5 : 1) - foe.AG) * q;
     mid += (((spaceT > 0) - (foe.space > 0)) * SPACE - mid) * q;
@@ -346,13 +368,13 @@ window.DU = (() => {
     fly(P, A, AG, dt * (slowT > 0 ? SLOW : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? SLOW : 1) * (human ? 1 : LEVELS[level].fly), foe.G);
     if (magnetT > 0) pull(P, dt);
     if (foe.magnet > 0) pull(foe, dt);
-    const f = field(), r = P.L0 * .25;
-    orbs.forEach(o => { o.x = clamp(o.x, f.x0 + r, f.x1 - r); o.y = clamp(o.y, f.y0 + r, f.y1 - r); });
+    const lz = zone(false), rz = zone(true);
+    orbs.forEach(o => { o.x = clamp(o.x, lz.minX, rz.maxX); o.y = clamp(o.y, lz.minY, lz.maxY); });
     collect(dt); fireworks(dt);
     if (state !== 'play') return;
     if ((dropT -= dt) <= 0) {
-      dropT = DROPS.every;
-      [false, true].forEach(right => { if (orbs.filter(o => mine(o, right)).length < DROPS.max) drop(right); });
+      dropT = DROPS.every / tn.drops;
+      [false, true].forEach(right => { if (orbs.filter(o => mine(o, right)).length < Math.round(DROPS.max * tn.drops)) drop(right); });
     }
     paintHud();
   }
@@ -363,13 +385,12 @@ window.DU = (() => {
     [[a + c, b], [d - c, b], [d, b + c], [d, e - c], [d - c, e], [a + c, e], [a, e - c], [a, b + c]].forEach(([x, y], i) => cx[i ? 'lineTo' : 'moveTo'](x, y));
     cx.closePath();
   };
-  const blink = v => v > 0 && state === 'play' && Math.floor(v * 10) % 2;
   function drawFoe() {
     const o = { x: P.x, y: P.y, a: P.a, L: P.L, lift: P.lift }, T = [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy];
     cx.save(); cx.translate(foe.x * 2, 0); cx.scale(-1, 1);
     Object.assign(P, { x: foe.x, y: foe.y, a: foe.a, lift: foe.lift, vy: foe.vy });
     shieldT = foe.shield; slowT = foe.slow; magnetT = foe.magnet; agilityT = foe.agility; TM.slow = foe.TM.slow;
-    auraBack(); plane(z.rock, cx, 0, H * .012); plane(blink(foe.inv) ? z.b[1] : 0, cx, 0, 0, 'copy'); auraFront();
+    auraBack(); plane(z.rock, cx, 0, H * .012); plane(0, cx, 0, 0, 'copy'); auraFront();
     [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy] = T; Object.assign(P, o); cx.restore();
   }
   function foeGuide() {                                   // the arrow of the other plane
@@ -387,8 +408,8 @@ window.DU = (() => {
     if (state === 'play') {
       cx.save(); cx.strokeStyle = '#FFFFFF'; cx.lineWidth = px; cx.setLineDash([H * .025, H * .02]); cx.globalAlpha = .55;
       cx.beginPath(); cx.moveTo(m, f.y0); cx.lineTo(m, f.y1); cx.stroke();
-      const nx = sizeAt(steps(t + SHRINK.warn));
-      if (nx < sizeAt(steps(t))) { cx.strokeStyle = '#FFD400'; cx.globalAlpha = .9; cx.beginPath(); frame(field(nx), 0); cx.stroke(); }
+      const nx = sizeAt(steps(st + SHRINK.warn * tn.shrink));
+      if (nx < sizeAt(steps(st))) { cx.strokeStyle = '#FFD400'; cx.globalAlpha = .9; cx.beginPath(); frame(field(nx), 0); cx.stroke(); }
       cx.restore();
     }
     [...z.b, z.rock].forEach((c, i) => { cx.fillStyle = c; cx.beginPath(); all(); frame(f, i * H * .017); cx.fill('evenodd'); });
@@ -396,7 +417,7 @@ window.DU = (() => {
     const lost = state === 'over';
     const s = spaceT; spaceT = 0;                         // the Space effect is the moved center line
     if (!(lost && won)) drawFoe();
-    if (!(lost && !won)) { if (!lost) auraBack(); plane(blink(inv) ? z.b[1] : 0); if (!lost) auraFront(); }
+    if (!(lost && !won)) { if (!lost) auraBack(); plane(0); if (!lost) auraFront(); }
     spaceT = s;
     if (lost && ball) drawBall();
     cx.restore();
@@ -456,6 +477,25 @@ window.DU = (() => {
     padBox.innerHTML = blocked ? '<p class="col-span-2 rounded-md border border-sky/30 px-2 py-1 text-xs leading-tight text-sky">This browser blocks controllers. Use Chrome, Edge or Safari.</p>'
       : G.map((g, i) => `<p class="rounded-md border px-2 py-1 text-xs leading-tight transition-colors [.touch_&]:px-3 [.touch_&]:py-1.5 ${g && g.buttons.some(b => b.pressed) ? 'border-white bg-sky/20' : 'border-sky/30'}"><span class="block font-display text-[11px] uppercase">Player ${i + 1}</span><span class="${g ? 'text-gold' : 'text-sky'}">${g ? brand(g) || 'Connected' : 'Press a button'}</span></p>`).join('');
   }
+  const tuneBox = document.createElement('div'), tuneAll = [...ui.tune.children], tuneSave = document.getElementById('tuneSave');
+  const shared = new Set([tuneAll[0], tuneAll[tuneAll.length - 1], ...['t-mvol', 't-svol'].map(i => document.getElementById(i).closest('label'))]);
+  shared.add(document.getElementById('t-mvol').closest('label').previousElementSibling);
+  tuneBox.className = 'mt-5 grid gap-4';
+  tuneBox.innerHTML = TUNE.map(([k, l, a, b]) => `<label for="d-${k}" class="grid gap-2 text-sm"><span class="flex justify-between"><span>${l}</span><output id="do-${k}" class="tabular-nums text-sky"></output></span><input id="d-${k}" type="range" min="${a}" max="${b}" step="0.05" class="w-full accent-gold"></label>`).join('');
+  tuneAll[0].after(tuneBox);
+  const paintTune = () => TUNE.forEach(([k]) => { document.getElementById('d-' + k).value = tn[k]; document.getElementById('do-' + k).textContent = k === 'shrink' && !tn[k] ? 'Off' : Math.round(tn[k] * 100) + '%'; });
+  const keepTune = () => { lsSet('pp-duel-tune', JSON.stringify(tn)); paintTune(); };
+  tuneBox.addEventListener('input', e => { e.stopPropagation(); tn[e.target.id.slice(2)] = +e.target.value; keepTune(); });
+  ui.reset.addEventListener('click', e => {               // in Duel, Reset changes only the settings of Duel
+    if (game !== 'duel') return;
+    e.stopImmediatePropagation(); TUNE.forEach(q => tn[q[0]] = 1); keepTune();
+  }, true);
+  function tuneFor(duel) {
+    tuneAll.forEach(e => e.classList.toggle('hidden', duel && !shared.has(e)));
+    tuneBox.classList.toggle('hidden', !duel); tuneSave.classList.toggle('hidden', duel);
+    tuneAll[0].textContent = duel ? 'Duel tuning' : 'Flight tuning';
+  }
+  paintTune();
   let ctlKeep = null;
   function paintControls(two) {                           // the controls list of the menu
     if (two && ctlKeep === null) {
@@ -468,6 +508,7 @@ window.DU = (() => {
   }
   function paint() {
     const duel = game === 'duel';
+    tuneFor(duel);
     const two = pvp(), show = duel && live && state !== 'ready';
     left.hidden = duel; hud.hidden = !show;
     duo.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready();
