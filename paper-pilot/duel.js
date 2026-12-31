@@ -9,20 +9,22 @@ window.DU = (() => {
   const SHRINK = { first: 20, every: 12, step: .11, min: .45, warn: 3, move: 1.2 };
   const DROPS = { every: 1.7, max: 3 };                   // one drop per half, this often, up to this many
   const ODDS = { blast: 6, agility: 2, slow: 1.5, magnet: 1.2, extra: .8, space: .8, shield: .7, health: .5 };
-  const TIME = { shield: [5, 10], agility: [5, 10], slow: [3, 5], magnet: [3, 5], space: [3, 5] }; // sec, from and to
-  const SLOW = .75;                                       // speed of a slowed plane
+  const TIME = { shield: [5, 10], agility: [5, 10], slow: [2, 4], magnet: [3, 5], space: [2, 4] }; // sec, from and to
+  const SLOW = .88;                                       // speed of a slowed plane
   const MAGNET = { reach: 3.5, pull: 2.6 };               // in plane lengths. It pulls only the drops on the half of its owner
-  const SPACE = .15;                                      // how far the center line moves, as a part of one half
+  const SPACE = .08;                                      // how far the center line moves, as a part of one half
   const LATE = { shield: 0, health: 0, extra: 0 };        // odds after the last shrink, so that a duel always ends
-  // the computer pilot. err: aim error in plane lengths. cd: sec between shots. see: part of the shots it notices. react: sec until it notices them
+  // the computer pilot, all times in sec. fly: speed compared to yours. plan: it keeps a decision this long. rest: pause after a drop or a shot
+  // slip: part of its decisions that are bad. see: part of your shots it notices, after react sec. use: time between its other drops
+  // cd: time between shots. aim: it points at you this long before it fires. err: aim error in radians. bolt: speed of its shots
   const LEVELS = {
-    easy: { err: 2.6, cd: [2.2, 4], see: .3, react: [.3, .6] },
-    normal: { err: 1.7, cd: [1.5, 3], see: .5, react: [.22, .46] },
-    hard: { err: 1, cd: [1, 2.2], see: .65, react: [.16, .36] } };
+    easy: { fly: .55, plan: [.8, 1.5], rest: [.8, 1.9], slip: .42, see: .15, react: [.4, .7], use: [6, 11], cd: [4, 7], aim: .75, err: .28, bolt: .62 },
+    normal: { fly: .68, plan: [.5, 1], rest: [.5, 1.2], slip: .28, see: .3, react: [.3, .55], use: [4, 7], cd: [2.8, 5], aim: .6, err: .19, bolt: .75 },
+    hard: { fly: .8, plan: [.35, .75], rest: [.25, .7], slip: .16, see: .45, react: [.22, .45], use: [2.5, 5], cd: [2, 3.8], aim: .45, err: .14, bolt: .85 } };
   const HELP = [
-    ['blast', 'Blast', 'The only weapon. A hit costs one heart.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
-    ['slow', 'Slow-mo', 'The other plane is 25% slower, 3 to 5 sec.'], ['magnet', 'Magnet', 'Pulls drops on your half, 3 to 5 sec.'],
-    ['space', 'Space', 'Your half gets a bit larger, 3 to 5 sec.'], ['agility', 'Agility', 'Snappier steering, 5 to 10 sec.'],
+    ['blast', 'Blast', 'The only weapon. It flies where the arrow points.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
+    ['slow', 'Slow-mo', 'The other plane is 12% slower, 2 to 4 sec.'], ['magnet', 'Magnet', 'Pulls drops on your half, 3 to 5 sec.'],
+    ['space', 'Space', 'Your half gets a bit larger, 2 to 4 sec.'], ['agility', 'Agility', 'Snappier steering, 5 to 10 sec.'],
     ['extra', 'Extra', 'Extra slot on Q, W, E or R.'], ['heart', 'Heart', '+1 life.']];
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility'];
   const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
@@ -126,9 +128,9 @@ window.DU = (() => {
   }
 
   /* ---------- Power-ups ---------- */
-  function shoot(p, dir, by) {                            // straight ahead: the angle of the shot is the angle of the plane
-    const L = len(), a = p.a || 0, ux = Math.cos(a) * dir, uy = Math.sin(a);
-    bolts.push({ by, x: p.x + L * .5 * ux, y: p.y + L * .5 * uy, ux, uy, d: 0, h0: L * .15, h: L * .15, t: 0 });
+  function shoot(p, dir, by) {                            // the shot flies where the arrow of the plane points. No arrow: straight ahead
+    const L = len(), g = by ? foe.G : G, on = Math.hypot(g.x, g.y) >= 4, a = on ? Math.atan2(g.y, g.x) : p.a || 0, ux = Math.cos(a) * (on ? 1 : dir), uy = Math.sin(a);
+    bolts.push({ by, x: p.x + L * .5 * ux, y: p.y + L * .5 * uy, ux, uy, d: 0, h0: L * .15, h: L * .15, t: 0, k: by && !human ? LEVELS[level].bolt : 1 });
     shk = .1;
   }
   function fire(it) {
@@ -167,8 +169,9 @@ window.DU = (() => {
     if (by ? !lives : !foe.lives) end(!by);
   }
   function fireworks(dt) {
-    const v = VW() * BOLT * dt, f = field();
+    const f = field();
     bolts.forEach(b => {
+      const v = VW() * BOLT * (b.k || 1) * dt;
       b.t += dt;
       for (let i = 0; i < 3 && !b.dead; i++) {
         b.x += b.ux * v / 3; b.y += b.uy * v / 3; b.d += v / 3; b.h = b.h0 + b.d * .02;
@@ -182,40 +185,51 @@ window.DU = (() => {
   /* ---------- Computer pilot ---------- */
   function think(dt) {
     const L = len(), B = area(true), v = VW() * BOLT, Q = LEVELS[level], has = k => foe.owned.some(o => o.k === k);
-    foe.cd -= dt; foe.useCd -= dt; foe.errT -= dt;
-    if (foe.errT <= 0) { foe.errT = rand(.5, 1); foe.err = rand(-Q.err, Q.err) * L; foe.lead = rand(0, .3); }
-    if ((foe.th -= dt) > 0) return;
-    foe.th = .08;
-    let danger = null;
-    bolts.forEach(b => {
-      if (b.by) return;
-      b.seen ??= Math.random() < Q.see ? b.t + rand(...Q.react) : 1e9;
-      const s = (foe.x - b.x) / (b.ux * v);
-      if (b.t < b.seen || s < -.06) return;
-      const y = b.y + b.uy * v * s, need = L * .5 + b.h;
-      if (Math.abs(foe.y - y) < need && (!danger || s < danger.s)) danger = { s, y, need };
-    });
-    if (danger && foe.inv <= 0 && foe.shield <= 0) {
-      let d = foe.y > danger.y ? 1 : -1;
-      if (d > 0 ? danger.y + danger.need > B.maxY : danger.y - danger.need < B.minY) d = -d;
-      foe.ty = danger.y + d * danger.need * 1.6;
-      if (danger.s < .4 && Math.abs(foe.y - danger.y) < danger.need * .7) foeUse('shield');
+    const stay = () => { foe.tx = foe.x; foe.ty = foe.y; };
+    foe.cd -= dt; foe.useCd -= dt; foe.dodge -= dt;
+    if (foe.owned.length + foe.cap + foe.lives !== foe.had) { // it got or used something: a short pause
+      foe.had = foe.owned.length + foe.cap + foe.lives; foe.rest = rand(...Q.rest); foe.goal = null;
+    }
+    if (foe.aimT > 0) {                                   // it turns its arrow to you, then it fires
+      foe.tx = foe.x + foe.ax * H * .3; foe.ty = foe.y + foe.ay * H * .3;
+      if ((foe.aimT -= dt) <= 0) { foeUse('blast'); foe.cd = rand(...Q.cd); }
       return;
     }
-    const armed = has('blast'), items = orbs.filter(o => mine(o, true) && foeCan(o.k)).sort((a, b) => rate(a) - rate(b)), o = items[0];
-    const aim = clamp(P.y + P.vy * foe.lead + foe.err, B.minY, B.maxY);
-    if (armed && (foe.hunt += .08) < 1.6) { foe.ty = aim; foe.tx = o ? o.x : B.minX + (B.maxX - B.minX) * .6; }
-    else if (o) { foe.tx = o.x; foe.ty = o.y; if (foe.hunt > 2.6) foe.hunt = 0; }
-    else { foe.tx = B.minX + (B.maxX - B.minX) * (.5 + .3 * Math.sin(t * .7)); foe.ty = armed ? aim : (B.minY + B.maxY) / 2 + (B.maxY - B.minY) * .35 * Math.sin(t * 1.3); }
-    if (armed && foe.cd <= 0 && (shieldT <= 0 || foe.owned.length >= foe.cap)) {
-      const y = foe.y + Math.tan(foe.a) * (foe.x - P.x);
-      if (Math.abs(y - P.y - foe.err) < L * .3) { foeUse('blast'); foe.cd = rand(...Q.cd); foe.hunt = 0; return; }
+    if (foe.dodge <= 0) {
+      let danger = null;
+      bolts.forEach(b => {
+        if (b.by || b.ux < .3) return;
+        b.seen ??= Math.random() < Q.see ? b.t + rand(...Q.react) : 1e9;
+        const s = (foe.x - b.x) / (b.ux * v);
+        if (b.t < b.seen || s < -.06) return;
+        const y = b.y + b.uy * v * s, need = L * .5 + b.h;
+        if (Math.abs(foe.y - y) < need && (!danger || s < danger.s)) danger = { s, y, need };
+      });
+      if (danger && foe.inv <= 0 && foe.shield <= 0) {
+        let d = foe.y > danger.y ? 1 : -1;
+        if (d > 0 ? danger.y + danger.need > B.maxY : danger.y - danger.need < B.minY) d = -d;
+        foe.tx = foe.x; foe.ty = danger.y + d * danger.need * 1.6; foe.dodge = .5; foe.goal = null;
+        if (danger.s < .4 && Math.random() > Q.slip) foeUse('shield');
+      }
     }
-    if (foe.useCd <= 0) {
-      const k = ['magnet', 'space', 'agility', ...(armed && slowT <= 0 ? ['slow'] : []), ...(foe.lives < 2 ? ['shield'] : [])].find(has) || (!armed && foe.owned.length >= foe.cap && foe.owned[0].k);
-      if (k) foeUse(k);
-      foe.useCd = rand(.8, 2);
+    if (foe.dodge > 0) return;
+    if ((foe.rest -= dt) > 0) { stay(); return; }
+    if ((foe.plan -= dt) <= 0 || !foe.goal) {             // a new decision
+      const slip = Math.random() < Q.slip, items = orbs.filter(o => mine(o, true) && foeCan(o.k)).sort((a, b) => rate(a) - rate(b));
+      foe.plan = rand(...Q.plan);
+      if (has('blast') && foe.cd <= 0 && !slip) {
+        const a = Math.atan2(P.y - foe.y, P.x - foe.x) + rand(-Q.err, Q.err);
+        foe.aimT = Q.aim; foe.ax = Math.cos(a); foe.ay = Math.sin(a); foe.goal = null;
+        return;
+      }
+      if (foe.useCd <= 0) {
+        const k = ['magnet', 'space', 'agility', 'slow', ...(foe.lives < 2 ? ['shield'] : [])].find(has) || (!has('blast') && foe.owned.length >= foe.cap && foe.owned[0].k);
+        if (k) foeUse(k);
+        foe.useCd = rand(...Q.use);
+      }
+      foe.goal = !slip && items[0] || { x: rand(B.minX, B.maxX), y: rand(B.minY, B.maxY) };
     }
+    foe.tx = foe.goal.x; foe.ty = foe.goal.y;
   }
   const rate = o => Math.hypot(o.x - foe.x, o.y - foe.y) * (o.k === 'blast' ? .6 : o.k === 'health' ? .5 : 1);
 
@@ -266,8 +280,8 @@ window.DU = (() => {
     paintPads(G);
     if (hits.some(h => h[MENU]) && ready()) ui.btn.click();
   }
-  const aim = (p, B) => {                                 // the stick pulls the plane, like the joystick on a phone
-    p.tx = clamp(p.x + (p.sx || 0) * H * .3, B.minX, B.maxX); p.ty = clamp(p.y + (p.sy || 0) * H * .3, B.minY, B.maxY);
+  const aim = p => {                                      // the stick pulls the plane, like the joystick on a phone
+    p.tx = p.x + (p.sx || 0) * H * .3; p.ty = p.y + (p.sy || 0) * H * .3;
   };
   function paused() {
     const gone = seat.indexOf(null), m = gone < 0 ? `Press ${menuKey()} to continue.` : `The controller of Player ${gone + 1} is disconnected. Turn it on and press a button.`;
@@ -280,7 +294,7 @@ window.DU = (() => {
     z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
-    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, inv: 0, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: 2.5, useCd: 1, errT: 0, err: 0, lead: 0, th: 0, hunt: 0 };
+    foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, inv: 0, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: LEVELS[level].cd[0], useCd: LEVELS[level].use[0], aimT: 0, ax: 0, ay: 0, had: 6, rest: .6, plan: 0, dodge: 0, goal: null };
     const f = field();
     P.x = P.tx = f.x0 + f.w * .4; foe.x = foe.tx = f.x1 - f.w * .4; P.y = P.ty = foe.y = foe.ty = (f.y0 + f.y1) / 2;
     [false, true].forEach(r => { drop(r, 'blast'); drop(r); });
@@ -327,8 +341,9 @@ window.DU = (() => {
     AG += ((agilityT > 0 ? 1.5 : 1) - AG) * q; foe.AG += ((foe.agility > 0 ? 1.5 : 1) - foe.AG) * q;
     mid += (((spaceT > 0) - (foe.space > 0)) * SPACE - mid) * q;
     const A = area(false), B = area(true);
-    if (human) { aim(P, A); aim(foe, B); } else { steerIn(dt, A); think(dt); }
-    fly(P, A, AG, dt * (slowT > 0 ? SLOW : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? SLOW : 1), foe.G);
+    const o = tilting() ? 0 : H * .3;                     // the target can be outside the half, so that the arrow can point at the other plane
+    if (human) { aim(P); aim(foe); } else { steerIn(dt, { minX: A.minX - o, maxX: A.maxX + o, minY: A.minY - o, maxY: A.maxY + o }); think(dt); }
+    fly(P, A, AG, dt * (slowT > 0 ? SLOW : 1), G); fly(foe, B, foe.AG, dt * (foe.slow > 0 ? SLOW : 1) * (human ? 1 : LEVELS[level].fly), foe.G);
     if (magnetT > 0) pull(P, dt);
     if (foe.magnet > 0) pull(foe, dt);
     const f = field(), r = P.L0 * .25;
@@ -357,6 +372,12 @@ window.DU = (() => {
     auraBack(); plane(z.rock, cx, 0, H * .012); plane(blink(foe.inv) ? z.b[1] : 0, cx, 0, 0, 'copy'); auraFront();
     [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy] = T; Object.assign(P, o); cx.restore();
   }
+  function foeGuide() {                                   // the arrow of the other plane
+    const p = [P.x, P.y], g = [G.x, G.y];
+    P.x = foe.x; P.y = foe.y; G.x = foe.G.x; G.y = foe.G.y;
+    guide();
+    [P.x, P.y] = p; [G.x, G.y] = g;
+  }
   function draw() {
     const f = field(), T = -OY() - 20, B = H + OY() + 20, m = line(), px = Math.max(2, H * .004), all = () => cx.rect(-W, T - 40, VW() + 2 * W, B - T + 80);
     PZ = z;
@@ -371,7 +392,7 @@ window.DU = (() => {
       cx.restore();
     }
     [...z.b, z.rock].forEach((c, i) => { cx.fillStyle = c; cx.beginPath(); all(); frame(f, i * H * .017); cx.fill('evenodd'); });
-    props(); guide();
+    props(); guide(); foeGuide();
     const lost = state === 'over';
     const s = spaceT; spaceT = 0;                         // the Space effect is the moved center line
     if (!(lost && won)) drawFoe();
@@ -459,7 +480,7 @@ window.DU = (() => {
     if (!hud.hidden) { hudSig = ''; paintHud(); }
     if (!duel) return;
     ui.title.textContent = 'Duel';
-    goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. The walls close in. Lose three hearts and you are out.' : 'Stay on your half, collect drops and hit the computer with Blast. The walls close in. Lose three hearts and you are out.';
+    goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.' : 'Stay on your half, collect drops and hit the computer with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.';
   }
   return {
     on, levels: LEVELS, start, update, draw, paint, fire, poll, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
