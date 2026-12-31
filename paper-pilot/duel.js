@@ -27,6 +27,10 @@ window.DU = (() => {
   const TUNE = [['drops', 'Drop density', .5, 2], ['blast', 'Blast share', .5, 2], ['shrink', 'Shrink speed', 0, 3], ['shot', 'Blast speed', .5, 2], ['agility', 'Plane agility', .5, 2]];
   const tn = Object.fromEntries(TUNE.map(q => [q[0], 1]));
   try { const v = JSON.parse(lsGet('pp-duel-tune', '{}')); TUNE.forEach(([k, , a, b]) => { if (v[k] >= a && v[k] <= b) tn[k] = +v[k]; }); } catch (e) {}
+  // the score of a win against the computer: per sec under `par`, per heart left, per drop still held. A loss scores nothing
+  const POINTS = { par: 120, sec: 100, heart: 500, drop: 100 };
+  const best = { easy: 0, normal: 0, hard: 0 };
+  try { const v = JSON.parse(lsGet('pp-duel-best', '{}')); Object.keys(best).forEach(k => { if (v[k] > 0) best[k] = Math.round(v[k]); }); } catch (e) {}
   const HELP = [
     ['blast', 'Blast', 'The only weapon. It flies where the arrow points.'], ['shield', 'Shield', 'No damage, 5 to 10 sec.'],
     ['slow', 'Slow-mo', 'The other plane is 12% slower, 2 to 4 sec.'], ['magnet', 'Magnet', 'Pulls drops on your half, 3 to 5 sec.'],
@@ -303,7 +307,7 @@ window.DU = (() => {
     }
     const hint = `Press ${optionKey(kind)} to start`, now = ui.btn.textContent;
     if (state === 'ready' && padIn() && now === 'Start') ui.btn.textContent = hint; else if (!padIn() && now === hint) ui.btn.textContent = 'Start';
-    if (!padIn()) return;
+    if (!padIn()) { PM.hide(); return; }
     const i = G.findIndex(g => g.index === solo), hit = hits[i];
     if (i < 0) {
       inp = 'mouse'; P.sx = P.sy = 0; sig = '';
@@ -316,6 +320,9 @@ window.DU = (() => {
       if (state === 'play') pause(); else if (!ui.panel.hidden && !ui.btn.disabled) ui.btn.click();
       return;
     }
+    const menu = !ui.panel.hidden;                        // a press that closes the menu does not use a drop too
+    PM.step([G[i]], [hit], stick, true);
+    if (menu) return;
     BTN.forEach((b, slot) => {
       if (!hit[b] || state !== 'play' && state !== 'brink') return;
       const j = owned.findIndex(o => o.slot === slot);
@@ -334,13 +341,15 @@ window.DU = (() => {
         if (hits[1][b] && state === 'play') foeFire(foe.owned.findIndex(o => o.slot === i));
       });
       if (hits.some(h => h[MENU]) && state === 'play') pause();
+      PM.step([], [], stick);
       return;
     }
-    if (ui.panel.hidden) return;
+    if (ui.panel.hidden) { PM.step([], [], stick); return; }
     ui.btn.disabled = !ready();
     if (state === 'paused') paused();
     paintPads(G);
     if (hits.some(h => h[MENU]) && ready()) ui.btn.click();
+    else PM.step(G.filter(Boolean), hits, stick, state !== 'ready');
   }
   const aim = p => {                                      // the stick pulls the plane, like the joystick on a phone
     p.tx = p.x + (p.sx || 0) * H * .3; p.ty = p.y + (p.sy || 0) * H * .3;
@@ -364,6 +373,13 @@ window.DU = (() => {
     P.sx = P.sy = 0;
     paint(); toast('msg', ['Hit the other plane with Blast', 'gold']);
   }
+  function result(s) {                                    // the text of a win against the computer. It also keeps the high score
+    const T = Math.max(0, POINTS.par - s) * POINTS.sec, H = lives * POINTS.heart, D = owned.length * POINTS.drop, sum = T + H + D, old = best[level], name = level[0].toUpperCase() + level.slice(1);
+    if (sum > old) { best[level] = sum; lsSet('pp-duel-best', JSON.stringify(best)); }
+    const row = (a, b) => `<span class="flex justify-between gap-4"><span>${a}</span><span class="tabular-nums">${num(b)}</span></span>`;
+    return `<span class="mb-2 flex items-baseline justify-between gap-4 font-display text-white"><span class="text-3xl tabular-nums [.touch_&]:text-xl">${num(sum)}</span><span class="text-xs uppercase tracking-wider${sum > old ? ' text-gold' : ''}">${sum > old ? `New high score on ${name}` : `High score on ${name}: ${num(old)}`}</span></span>`
+      + row(`${s} sec`, T) + row(`${lives} ${lives === 1 ? 'heart' : 'hearts'} left`, H) + row(`${owned.length} ${owned.length === 1 ? 'drop' : 'drops'} held`, D);
+  }
   function end(win) {
     won = win; state = 'over'; music.stopHum(); shieldT = slowT = magnetT = spaceT = agilityT = 0;
     const p = win ? foe : P, d = win ? 1 : -1;
@@ -373,7 +389,8 @@ window.DU = (() => {
     const b0 = ball, n = win ? lives : foe.lives, h = `${n} ${n === 1 ? 'heart' : 'hearts'}`, s = Math.floor(t);
     paintLevels();
     ui.title.textContent = human ? `Player ${win ? 1 : 2} wins` : win ? 'You win' : 'You lose';
-    ui.text.textContent = human ? `${h} left after ${s} sec. Press ${menuKey()} to duel again.` : `${win ? 'You had' : 'The computer had'} ${h} left after ${s} sec.`;
+    ui.text.textContent = human ? `${h} left after ${s} sec. Press ${menuKey()} to duel again.` : `The computer had ${h} left after ${s} sec.`;
+    if (win && !human) ui.text.innerHTML = result(s);
     ui.btn.textContent = 'Duel again'; menuBtn.hidden = false; setupEl.hidden = false;
     setTimeout(() => { if (state === 'over' && ball === b0) { ui.panel.hidden = false; ui.btn.focus(); } }, calm ? 0 : 1300);
   }
@@ -516,7 +533,7 @@ window.DU = (() => {
   padBox.className = 'grid grid-cols-2 gap-1 [.touch_&]:col-span-2 [.touch_&]:gap-2'; padBox.setAttribute('aria-live', 'polite');
   duo.className = 'grid gap-2 min-[480px]:grid-cols-2 [.touch_&]:contents'; // one row: the opponent, then the difficulty or the controllers
   duo.append(box, lvBox, padBox); skinsEl.before(duo);
-  lvBox.addEventListener('change', e => { level = e.target.value; lsSet('pp-duel-level', level); });
+  lvBox.addEventListener('change', e => { level = e.target.value; lsSet('pp-duel-level', level); if (state === 'ready') paint(); });
   box.addEventListener('change', e => { mode = e.target.value; lsSet('pp-duel', mode); intro(); });
   function paintPads(G) {                                 // a box lights up while its player holds a button
     const s = G.map(g => g ? [brand(g), g.buttons.some(b => b.pressed)].join() : '-').join('|') + blocked;
@@ -548,7 +565,7 @@ window.DU = (() => {
   function paintControls(two) {                           // the controls list of the menu
     if (two && ctlKeep === null) {
       ctlKeep = ctrlList.innerHTML;
-      ctrlList.innerHTML = row('Left stick', 'Steer. The D-pad works too.') + row('Buttons', 'Use the drop in the slot with that button') + row('Menu, Options', 'Start and pause') + row('F', 'Fullscreen');
+      ctrlList.innerHTML = row('Left stick', 'Steer. The D-pad works too.') + row('Buttons', 'Use the drop in the slot with that button') + row('Menu, Options', 'Start and pause') + row('In menus', 'Stick or D-pad to move, ✕ or A to select, ○ or B to go back.') + row('F', 'Fullscreen');
     } else if (!two && ctlKeep !== null) {
       ctrlList.innerHTML = ctlKeep; ctlKeep = null;
       if (touch) paintSteer();
@@ -568,8 +585,8 @@ window.DU = (() => {
     puList.innerHTML = (duel ? HELP : PUPS).map(pupLi).join('');
     if (!hud.hidden) { hudSig = ''; paintHud(); }
     if (!duel) return;
-    ui.title.textContent = 'Duel';
-    goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.' : 'Stay on your half, collect drops and hit the computer with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.';
+    ui.title.textContent = !two && best[level] ? `Beat ${num(best[level])}` : 'Duel';
+    goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.' : 'Win fast to score high. Stay on your half, collect drops and hit the computer with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.';
   }
   return {
     on, levels: LEVELS, start, update, draw, paint, fire, poll, kind: () => kind, mark, round, corner, slotName, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; },
