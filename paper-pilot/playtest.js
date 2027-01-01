@@ -35,7 +35,7 @@ window.PT = (() => {
       ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['hot', 'Dizzy time', 0, 5, .5, 2, sec]],
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
-      ['rev', 'Revolving', 0, 1, .05, .1, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
+      ['rev', 'Revolving', 0, 1, .05, .1, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.2, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
       ['n', 'Plus signs', 1, 8, 1, 2, int], ['grow', 'Growth', 0, 20, 1, 5, int]],
     10: [['rate', 'Frequency', .1, 3, .1, .5, pct], ['size', 'Size', .6, 1.6, .05, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
@@ -57,6 +57,8 @@ window.PT = (() => {
   if (set.m < 3) { ['v', 'd'].forEach(t => { if (set[t][8]?.change === 2.5) delete set[t][8].change; }); set.m = 3; }
   /* Version 249: revolving doors are less common. */
   if (set.m < 4) { ['v', 'd'].forEach(t => { if (set[t][8]?.rev === .25) delete set[t][8].rev; }); set.m = 4; }
+  /* Version 251: Doors zooms out less, so that Foresight shows more. */
+  if (set.m < 5) { ['v', 'd'].forEach(t => { if (set[t][8]?.zoom === 1.5) delete set[t][8].zoom; }); set.m = 5; }
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
   /* `run` is the map whose code is running now. Record uses the saved defaults, Playtest also uses the live sliders. */
