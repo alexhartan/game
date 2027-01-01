@@ -676,7 +676,7 @@ window.PT = (() => {
   }
   const clouds = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 's'])); M.f = []; return M; },
-    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1, hot: 0, hurt: 0, safe: 0 }),
+    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1, hot: 0, safe: 0 }),
     fillSky() { for (let x = VW() * .55; x < VW() * 1.15; x += GAP() * rand(.7, 1.3)) cloud(x); },
     tick(dt) {
       if (M.first) { M.first = 0; if (!Z.n) clouds.fillSky(); }
@@ -684,7 +684,7 @@ window.PT = (() => {
       if ((M.t -= d) <= 0) { const s = H * .29 * val('size'); cloud(VW() + s * 1.8); M.t = GAP() * rand(.55, 1.45); }
       M.o.forEach(o => { o.x -= d * o.v; o.k += dt; });
       M.o = M.o.filter(o => o.p.length && o.x > -o.s * 1.9);
-      M.safe -= dt; M.hot -= dt; M.hurt -= dt;
+      M.safe -= dt; M.hot -= dt;
       M.f.forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; });
       M.f = M.f.filter(f => f.t < f.T);
     },
@@ -792,17 +792,14 @@ window.PT = (() => {
     hit() { hitO = null; const b = body(); return live().some(st => st.cd > 0) ? false : b.some(([x, y]) => find(x, y)); },
     bump() { use(hitS, m => m.bump(hitO)); },
     shrink,
-    /* Look of the plane in Clouds. `dizzy`: flicker after a free hit, the next hit costs a heart. `red`: soft red pulse after a lost heart. */
-    cloudy: () => hereZ().i !== 6 || !M || M.i !== 6 ? null : {
-      dizzy: shieldT > 0 ? 0 : Math.max(M.hot, 0),
-      red: M.hurt > 0 ? calm ? .25 : .05 + .4 * (.5 - .5 * Math.cos((1.6 - M.hurt) * 11.8)) : 0
-    },
+    /* Clouds only: time left of the flicker after a free hit. The next hit in that time costs a heart. */
+    dizzy: () => hereZ().i === 6 && M && M.i === 6 && shieldT <= 0 ? Math.max(M.hot, 0) : 0,
     /* True if this hit does no damage. The main game asks only when the plane can be damaged. */
     soft: () => hitS.i === 6 && shieldT <= 0 && use(hitS, () => {
       if (M.safe > 0) return true;
       M.safe = .3;
       if (M.hot <= 0) { M.hot = val('hot'); return true; }
-      M.hot = 0; M.hurt = 1.6;
+      M.hot = 0;
       return false;
     }),
     blast(X, Y, R) { live().forEach(st => use(st, m => m.blast(X, Y, R))); },

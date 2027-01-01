@@ -216,6 +216,7 @@ window.DU = (() => {
     p.freeze = 0;                                         // a hit ends Freeze, with or without a shield
     if ((by ? shieldT : foe.shield) > 0) { music.bounce(); fx.push({ x: p.x, y: p.y, t: 0, c: '#95FF80' }); return; }
     burst(p.x, p.y, '#FFFFFF', 18, W * .3); shk = .3; hitT = .12; music.hit();
+    p.hurt = HURT;
     if (by) { lives--; dmg(); } else { foe.lives--; foe.rest = foe.plan = 0; foe.goal = null; if (human) dmg(); }
     if (by ? !lives : !foe.lives) end(!by);
   }
@@ -399,7 +400,7 @@ window.DU = (() => {
 
   /* ---------- Match ---------- */
   function start() {
-    live = true; human = pvp(); inv = 0; won = false; t = st = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
+    live = true; human = pvp(); inv = P.hurt = 0; won = false; t = st = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
     z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
@@ -436,6 +437,7 @@ window.DU = (() => {
     if (hitT > 0) { hitT -= dt; dt *= .3; }
     if (shk > 0) shk -= dt;
     wt += dt;
+    [P, foe].forEach(p => { if (p.hurt > 0) p.hurt -= dt; });
     bits.forEach(b => { b.t += dt; b.vy += H * 1.2 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; });
     bits = bits.filter(b => b.t < b.T);
     [[pops, .28], [waves, .45], [fx, .4]].forEach(([q]) => q.forEach(o => o.t += dt));
@@ -484,7 +486,7 @@ window.DU = (() => {
     cx.save(); cx.translate(foe.x * 2, 0); cx.scale(-1, 1);
     Object.assign(P, { x: foe.x, y: foe.y, a: foe.a, lift: foe.lift, vy: foe.vy });
     shieldT = foe.shield; slowT = foe.slow; magnetT = foe.magnet; agilityT = foe.agility; TM.slow = foe.TM.slow;
-    auraBack(); plane(z.rock, cx, 0, H * .012); plane(0, cx, 0, 0, 'copy'); auraFront();
+    auraBack(); plane(z.rock, cx, 0, H * .012); plane(0, cx, 0, 0, 'copy'); redPulse(foe); auraFront();
     [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy] = T; Object.assign(P, o); cx.restore();
   }
   function ice(p) {                                       // the block of ice around a frozen plane
@@ -519,7 +521,7 @@ window.DU = (() => {
     const lost = state === 'over';
     const s = spaceT; spaceT = 0;                         // the Space effect is the moved center line
     if (!(lost && won)) drawFoe();
-    if (!(lost && !won)) { if (!lost) auraBack(); plane(0); if (!lost) auraFront(); }
+    if (!(lost && !won)) { if (!lost) auraBack(); plane(0); redPulse(P); if (!lost) auraFront(); }
     spaceT = s; ice(P); ice(foe);
     if (lost && ball) drawBall();
     cx.restore();
