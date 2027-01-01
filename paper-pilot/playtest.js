@@ -35,7 +35,7 @@ window.PT = (() => {
       ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['hot', 'Pulse time', 0, 5, .5, 2, sec]],
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
-      ['rev', 'Revolving', 0, 1, .05, .25, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
+      ['rev', 'Revolving', 0, 1, .05, .1, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
       ['n', 'Plus signs', 1, 8, 1, 2, int], ['grow', 'Growth', 0, 20, 1, 5, int]],
     10: [['rate', 'Frequency', .1, 3, .1, .5, pct], ['size', 'Size', .6, 1.6, .05, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
@@ -55,6 +55,8 @@ window.PT = (() => {
   }
   /* Version 233: the doors change every 2 sec, not every 2.5 sec. */
   if (set.m < 3) { ['v', 'd'].forEach(t => { if (set[t][8]?.change === 2.5) delete set[t][8].change; }); set.m = 3; }
+  /* Version 249: revolving doors are less common. */
+  if (set.m < 4) { ['v', 'd'].forEach(t => { if (set[t][8]?.rev === .25) delete set[t][8].rev; }); set.m = 4; }
   if (!DIFF[set.diff]) set.diff = 'easy';
   const save = () => { try { localStorage.setItem('pp-playtest', JSON.stringify(set)); } catch (e) {} };
   /* `run` is the map whose code is running now. Record uses the saved defaults, Playtest also uses the live sliders. */
@@ -233,35 +235,52 @@ window.PT = (() => {
   const slots = p => { const s = (p.B - p.T) / 3; return [0, 1, 2].map(i => ({ y: p.T + s * (i + .5), h: Math.min(H * .175 * p.g + EX * H * .04, s * .44) })); };
   const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R * shrink(), p.cy + Math.sin(a) * p.R * shrink()]; });
   /* The C. p.a points at the middle of its closed side, `half` is half of its arc. The Space power-up makes the opening larger. */
-  const ARC = TAU * .29, half = () => ARC * (1 - .3 * EX), rim = p => p.R * .93;
+  const ARC = TAU * .22, half = () => ARC * (1 - .3 * EX), rim = p => p.R * .93;
   const inCee = (p, x, y, th) => {
     const dx = x - p.x - WALL() / 2, dy = y - p.cy, da = Math.atan2(dy, dx) - p.a;
     return Math.abs(Math.hypot(dx, dy) - rim(p)) < th && Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < half();
+  };
+  /* Door type: 0 basic, 1 revolving, 2 C. The sliders set the shares. A type that was used just before gets a much lower chance:
+     a third basic door in a row, or the same special door twice in a row, almost never happens. `h` holds the last three types. */
+  const nextType = h => {
+    const r = val('rev'), c = val('cee'), n = [0, 1, 2].map(t => { let i = 0; while (h[i] === t) i++; return i; });
+    const w = [Math.max(0, 1 - r - c) * [1, .5, .01, .01][n[0]], r * (r > .8 ? 1 : n[1] ? .01 : h.includes(1) ? .3 : 1), c * (c > .8 ? 1 : n[2] ? .05 : 1)];
+    let k = Math.random() * (w[0] + w[1] + w[2]);
+    const t = w.findIndex(v => (k -= v) < 0);
+    return t < 0 ? 0 : t;
   };
   GENS[8] = p => as(8, () => {
     const len = W * 1.9 * val('room') * bkK(), x = p.x + len, T0 = Y0(), B0 = Y1(), g = val('gap');
     [.5, 1].forEach(k => put(p.x + len * k, T0 + H * rand(0, .012), B0 - H * rand(0, .012), Math.random()));
     const q = { x, T: T0 - H * .02, B: B0 + H * .02, g };
-    /* `rev` has three wings. `cee` is a C: a round room with one opening. It turns about half a turn while the plane flies through. */
-    const k = Math.random() * Math.max(1, val('rev') + val('cee')), cee = k < val('cee');
-    if (cee || k < val('cee') + val('rev')) {
+    /* `rev` has three wings. `cee` is a C: a round room with one opening. The opening faces the plane when it arrives and turns to the other side while the plane flies through.
+       `mid` is the angle of the closed side when the plane is in the middle: above or below it. */
+    const st = MN || M, type = nextType(st.h), cee = type === 2;
+    st.h = [type, ...st.h].slice(0, 3);
+    if (type) {
       const R = Math.min(H * .62 * g, (B0 - T0) * .42), dir = Math.random() < .5 ? 1 : -1;
-      Object.assign(q, { rev: 1, cee, R, dir, a: rand(0, TAU), cy: rand(T0 + R + H * .05, B0 - R - H * .05), br: 0 });
+      Object.assign(q, { rev: 1, cee, R, dir, a: rand(0, TAU), mid: dir * TAU / 4 + rand(-.3, .3), cy: rand(T0 + R + H * .05, B0 - R - H * .05), br: 0 });
     } else {
       const shut = Math.floor(Math.random() * 3);
       Object.assign(q, { shut, dir: Math.random() < .5 ? 1 : -1, t: rand(0, 1.5), k: rand(.8, 1.2), o: [0, 1, 2].map(i => i === shut ? 0 : 1), br: [0, 0, 0] });
     }
-    (MN || M).p.push(q);
+    st.p.push(q);
     drop(p.x + len * .15, p.x + len * .8);
   });
   const doors = {
-    init: () => ({ cd: 0, p: [] }),
+    init: () => ({ cd: 0, p: [], h: [] }),
     resize(sx, sy) { M.p.forEach(p => scale(p, sx, sy, ['x'], ['T', 'B', 'cy', 'R'])); return M; },
     tick(dt, d) {
       const per = val('change'), turn = flow() * dt * .7;
       M.p.forEach(p => {
         p.x -= d;
-        if (p.rev) { p.a += p.dir * turn / p.R * (p.cee ? 2.1 : 1); return; }
+        if (p.cee) {
+          const v = Math.max(d / Math.max(dt, 1e-4), 1), w = Math.min(.8 * Math.PI * v / (2 * p.R), 3.2), dx = p.x + WALL() / 2 - P.x;
+          const e = p.mid - p.dir * w * dx / v - p.a, off = Math.atan2(Math.sin(e), Math.cos(e));
+          p.a += p.dir * w * dt + (Math.abs(dx) > p.R * .8 ? clamp(off * 3, -w * .7, w * .7) * dt : 0);
+          return;
+        }
+        if (p.rev) { p.a += p.dir * turn / p.R; return; }
         if ((p.t += dt * DK) > per * p.k) { p.t = 0; p.shut = (p.shut + p.dir + 3) % 3; if (p.x > P.x && p.x < VW()) music.ping(180, 120, .08, .04); }
         p.o = p.o.map((o, i) => clamp(o + (i === p.shut && !p.br[i] ? -1 : 1) * dt * DK / SLIDE, 0, 1));
       });
