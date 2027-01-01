@@ -21,12 +21,14 @@ window.DU = (() => {
   // cd: time between shots. aim: it points at you this long before it fires. err: aim error in radians. bolt: speed of its shots
   const LEVELS = {
     easy: { fly: .55, plan: [.8, 1.5], rest: [.8, 1.9], slip: .42, see: .15, react: [.4, .7], use: [6, 11], cd: [4, 7], aim: .75, err: .28, bolt: .62 },
-    normal: { fly: .75, plan: [.42, .85], rest: [.35, .9], slip: .22, see: .38, react: [.26, .5], use: [3, 6], cd: [2.2, 4.2], aim: .52, err: .16, bolt: .8 },
-    hard: { fly: .92, plan: [.25, .55], rest: [.1, .35], slip: .08, see: .6, react: [.16, .35], use: [1.5, 3.5], cd: [1.1, 2.4], aim: .34, err: .1, bolt: .95 } };
+    normal: { fly: .8, plan: [.38, .78], rest: [.28, .75], slip: .18, see: .45, react: [.24, .46], use: [2.6, 5.2], cd: [1.9, 3.6], aim: .47, err: .14, bolt: .85 },
+    hard: { fly: 1, plan: [.2, .42], rest: [.05, .2], slip: .04, see: .76, react: [.13, .27], use: [1.1, 2.6], cd: [.8, 1.7], aim: .28, err: .07, bolt: 1.05 } };
   // the tuning menu of Duel (T): key, label, from, to. 1 = the rules above. All of them apply to both planes
   const TUNE = [['drops', 'Drop density', .5, 2], ['blast', 'Blast share', .5, 2], ['shrink', 'Shrink speed', 0, 3], ['shot', 'Blast speed', .5, 2], ['agility', 'Plane agility', .5, 2]];
-  const tn = Object.fromEntries(TUNE.map(q => [q[0], 1]));
-  try { const v = JSON.parse(lsGet('pp-duel-tune', '{}')); TUNE.forEach(([k, , a, b]) => { if (v[k] >= a && v[k] <= b) tn[k] = +v[k]; }); } catch (e) {}
+  const tn = Object.fromEntries(TUNE.map(q => [q[0], 1])), tn0 = { ...tn };         // now, and the defaults that Reset goes back to
+  [['pp-duel-tune0', tn0], ['pp-duel-tune', tn]].forEach(([n, to]) => {
+    try { const v = JSON.parse(lsGet(n, '{}')); TUNE.forEach(([k, , a, b]) => { to[k] = v[k] >= a && v[k] <= b ? +v[k] : tn0[k]; }); } catch (e) {}
+  });
   // the score of a win against the computer: per sec under `par`, per heart left, per drop still held. A loss scores nothing
   const POINTS = { par: 120, sec: 100, heart: 500, drop: 100 };
   const best = { easy: 0, normal: 0, hard: 0 };
@@ -545,19 +547,24 @@ window.DU = (() => {
   const tuneBox = document.createElement('div'), tuneAll = [...ui.tune.children], tuneSave = document.getElementById('tuneSave');
   const shared = new Set([tuneAll[0], tuneAll[tuneAll.length - 1], ...['t-mvol', 't-svol'].map(i => document.getElementById(i).closest('label'))]);
   shared.add(document.getElementById('t-mvol').closest('label').previousElementSibling);
-  tuneBox.className = 'mt-5 grid gap-4';
+  const saveWord = tuneSave.textContent;
+  tuneBox.className = 'mt-4 grid gap-4';
   tuneBox.innerHTML = TUNE.map(([k, l, a, b]) => `<label for="d-${k}" class="grid gap-2 text-sm"><span class="flex justify-between"><span>${l}</span><output id="do-${k}" class="tabular-nums text-sky"></output></span><input id="d-${k}" type="range" min="${a}" max="${b}" step="0.05" class="w-full accent-gold"></label>`).join('');
   tuneAll[0].after(tuneBox);
   const paintTune = () => TUNE.forEach(([k]) => { document.getElementById('d-' + k).value = tn[k]; document.getElementById('do-' + k).textContent = k === 'shrink' && !tn[k] ? 'Off' : Math.round(tn[k] * 100) + '%'; });
   const keepTune = () => { lsSet('pp-duel-tune', JSON.stringify(tn)); paintTune(); };
-  tuneBox.addEventListener('input', e => { e.stopPropagation(); tn[e.target.id.slice(2)] = +e.target.value; keepTune(); });
+  tuneBox.addEventListener('input', e => { e.stopPropagation(); tn[e.target.id.slice(2)] = +e.target.value; keepTune(); tuneSave.textContent = 'Save as default'; });
   ui.reset.addEventListener('click', e => {               // in Duel, Reset changes only the settings of Duel
     if (game !== 'duel') return;
-    e.stopImmediatePropagation(); TUNE.forEach(q => tn[q[0]] = 1); keepTune();
+    e.stopImmediatePropagation(); Object.assign(tn, tn0); keepTune(); tuneSave.textContent = 'Save as default';
+  }, true);
+  tuneSave.addEventListener('click', e => {               // in Duel, Save keeps only the settings of Duel
+    if (game !== 'duel') return;
+    e.stopImmediatePropagation(); Object.assign(tn0, tn); lsSet('pp-duel-tune0', JSON.stringify(tn0)); tuneSave.textContent = 'Saved';
   }, true);
   function tuneFor(duel) {
     tuneAll.forEach(e => e.classList.toggle('hidden', duel && !shared.has(e)));
-    tuneBox.classList.toggle('hidden', !duel); tuneSave.classList.toggle('hidden', duel);
+    tuneBox.classList.toggle('hidden', !duel); tuneSave.textContent = duel ? 'Save as default' : saveWord;
     tuneAll[0].textContent = duel ? 'Duel tuning' : 'Flight tuning';
   }
   paintTune();
