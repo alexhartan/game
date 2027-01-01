@@ -32,7 +32,7 @@ window.PT = (() => {
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
     6: [['rate', 'Density', .3, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
-      ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['cost', 'A hit costs', 0, 1, 1, 1, v => v ? '1 heart' : 'Nothing']],
+      ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['free', 'Free hits', 0, 5, 1, 1, int]],
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
       ['rev', 'Revolving', 0, 1, .05, .25, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
@@ -604,7 +604,8 @@ window.PT = (() => {
 
   /* ---------- Clouds ---------- */
   /* Open sky. A cloud is a row of circles on a flat base line, in units of its size `s`. `q` is its depth: 0 is far (small, slow, faded), 1 is near.
-     A hit removes the circles around the contact point and pushes the plane away. Leaving the screen costs all hearts (main game). */
+     A hit removes the circles around the contact point and pushes the plane away. After `free` hits without damage, the next one costs a heart and the count starts again (M.n).
+     Leaving the screen on any side costs all hearts (main game). */
   const SP = new Map();
   let cid = 0;
   const makePuffs = q => {
@@ -654,7 +655,7 @@ window.PT = (() => {
   }
   const clouds = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 's'])); M.f = []; return M; },
-    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1 }),
+    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1, n: 0, safe: 0, pt: 0 }),
     fillSky() { for (let x = VW() * .55; x < VW() * 1.15; x += GAP() * rand(.7, 1.3)) cloud(x); },
     tick(dt) {
       if (M.first) { M.first = 0; if (!Z.n) clouds.fillSky(); }
@@ -662,6 +663,11 @@ window.PT = (() => {
       if ((M.t -= d) <= 0) { const s = H * .24 * val('size'); cloud(VW() + s * 1.8); M.t = GAP() * rand(.55, 1.45); }
       M.o.forEach(o => { o.x -= d * o.v; o.k += dt; });
       M.o = M.o.filter(o => o.p.length && o.x > -o.s * 1.9);
+      M.safe -= dt;
+      if (M.n && M.n >= val('free') && state === 'play' && (M.pt -= dt) <= 0) {     // puffs behind the plane: the next hit costs a heart
+        M.pt = .13;
+        M.f.push({ x: P.x - P.L * .42, y: P.y + rand(-.05, .05) * P.L, r: P.L * rand(.05, .085), vx: -flow() * .5, vy: rand(-.03, .03) * H, t: 0, T: .7, al: .8 });
+      }
       M.f.forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; });
       M.f = M.f.filter(f => f.t < f.T);
     },
@@ -702,12 +708,12 @@ window.PT = (() => {
       cx.fillStyle = '#FFFFFF';
       M.f.forEach(f => { const u = f.t / f.T; cx.globalAlpha = (1 - u) * .85 * f.al; cx.beginPath(); cx.arc(f.x, f.y, f.r * (.7 + .6 * u), 0, TAU); cx.fill(); });
       if (!sky()) { cx.globalAlpha = 1; return; }
-      const near = H * .24, T = -OY(), B = H + OY();        // the edge that the plane comes close to turns red
-      [[P.y - T, T, 1], [B - P.y, B, -1]].forEach(([m, y, d]) => {
+      const T = -OY(), B = H + OY(), V = VW(), w = H * .16;   // the edge that the plane comes close to turns red
+      [[P.y - T, 0, T, 0, T + w, H * .24], [B - P.y, 0, B, 0, B - w, H * .24], [P.x, 0, 0, w, 0, H * .24], [V - P.x, V, 0, V - w, 0, H * .24]].forEach(([m, x0, y0, x1, y1, near]) => {
         const a = clamp(1 - m / near, 0, 1);
         if (!a) return;
-        const g = cx.createLinearGradient(0, y, 0, y + d * H * .16); g.addColorStop(0, '#FF4B5C'); g.addColorStop(1, '#FF4B5C00');
-        cx.globalAlpha = a * .75; cx.fillStyle = g; cx.fillRect(0, d > 0 ? y : y - H * .16, VW(), H * .16);
+        const g = cx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, '#FF4B5C'); g.addColorStop(1, '#FF4B5C00');
+        cx.globalAlpha = a * .75; cx.fillStyle = g; cx.fillRect(0, T, V, B - T);
       });
       cx.globalAlpha = 1;
     },
@@ -768,7 +774,14 @@ window.PT = (() => {
     },
     hit() { hitO = null; const b = body(); return live().some(st => st.cd > 0) ? false : b.some(([x, y]) => find(x, y)); },
     bump() { use(hitS, m => m.bump(hitO)); },
-    soft: () => hitS.i === 6 && !as(6, () => val('cost')),
+    /* True if this hit does no damage. The main game asks only when the plane can be damaged. */
+    soft: () => hitS.i === 6 && shieldT <= 0 && use(hitS, () => {
+      if (M.safe > 0) return true;
+      M.safe = .8;
+      if (++M.n <= val('free')) return true;
+      M.n = 0;
+      return false;
+    }),
     blast(X, Y, R) { live().forEach(st => use(st, m => m.blast(X, Y, R))); },
     draw(under) {                                         // clouds are under the drops, all other objects are over them
       live().forEach(st => {
