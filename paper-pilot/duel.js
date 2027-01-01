@@ -627,7 +627,7 @@ window.DU = (() => {
     tuneFor(duel);
     const two = pvp(), show = duel && live && state !== 'ready';
     left.hidden = duel; hud.hidden = !show;
-    duo.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready();
+    duo.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready() || noMaps();
     slots.forEach(e => e.hidden = !(show && human)); itemsEl.hidden = timersEl.hidden = vig.hidden = show && human; // the shading follows Player 1 only
     if (touch) document.querySelector('input[name=msteer]').closest('fieldset').hidden = two;
     paintControls(two); slotSig = padSig = '';
