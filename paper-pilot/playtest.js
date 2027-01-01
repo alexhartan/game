@@ -32,7 +32,7 @@ window.PT = (() => {
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
     6: [['rate', 'Density', .3, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
-      ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['hot', 'Pulse time', 0, 5, .5, 2, sec]],
+      ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['hot', 'Dizzy time', 0, 5, .5, 2, sec]],
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
       ['rev', 'Revolving', 0, 1, .05, .1, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
@@ -623,7 +623,7 @@ window.PT = (() => {
 
   /* ---------- Clouds ---------- */
   /* Open sky. A cloud is a row of circles on a flat base line, in units of its size `s`. `q` is its depth: 0 is far (small, slow, faded), 1 is near.
-     A hit removes the circles around the contact point and pushes the plane away. A hit makes the plane pulse red for `hot` sec (M.hot). A second hit in that time costs a heart.
+     A hit removes the circles around the contact point and pushes the plane away. A hit makes the plane dizzy for `hot` sec (M.hot): it flickers. A second hit in that time costs a heart.
      Leaving the screen on any side costs all hearts (main game). */
   const SP = new Map();
   let cid = 0;
@@ -674,7 +674,7 @@ window.PT = (() => {
   }
   const clouds = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 's'])); M.f = []; return M; },
-    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1, hot: 0, safe: 0 }),
+    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1, hot: 0, hurt: 0, safe: 0 }),
     fillSky() { for (let x = VW() * .55; x < VW() * 1.15; x += GAP() * rand(.7, 1.3)) cloud(x); },
     tick(dt) {
       if (M.first) { M.first = 0; if (!Z.n) clouds.fillSky(); }
@@ -682,7 +682,7 @@ window.PT = (() => {
       if ((M.t -= d) <= 0) { const s = H * .29 * val('size'); cloud(VW() + s * 1.8); M.t = GAP() * rand(.55, 1.45); }
       M.o.forEach(o => { o.x -= d * o.v; o.k += dt; });
       M.o = M.o.filter(o => o.p.length && o.x > -o.s * 1.9);
-      M.safe -= dt; M.hot -= dt;
+      M.safe -= dt; M.hot -= dt; M.hurt -= dt;
       M.f.forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; });
       M.f = M.f.filter(f => f.t < f.T);
     },
@@ -790,14 +790,17 @@ window.PT = (() => {
     hit() { hitO = null; const b = body(); return live().some(st => st.cd > 0) ? false : b.some(([x, y]) => find(x, y)); },
     bump() { use(hitS, m => m.bump(hitO)); },
     shrink,
-    /* Strength of the red pulse on the plane, 0 if the next cloud hit is free. */
-    hot: () => !M || M.i !== 6 || !(M.hot > 0) || state !== 'play' || shieldT > 0 ? 0 : calm ? .5 : .1 + .7 * (.5 - .5 * Math.cos((as(6, () => val('hot')) - M.hot) * 14)),
+    /* Look of the plane in Clouds. `dizzy`: flicker after a free hit, the next hit costs a heart. `red`: soft red pulse after a lost heart. */
+    cloudy: () => hereZ().i !== 6 || !M || M.i !== 6 ? null : {
+      dizzy: shieldT > 0 ? 0 : Math.max(M.hot, 0),
+      red: M.hurt > 0 ? calm ? .25 : .05 + .4 * (.5 - .5 * Math.cos((1.6 - M.hurt) * 11.8)) : 0
+    },
     /* True if this hit does no damage. The main game asks only when the plane can be damaged. */
     soft: () => hitS.i === 6 && shieldT <= 0 && use(hitS, () => {
       if (M.safe > 0) return true;
       M.safe = .3;
       if (M.hot <= 0) { M.hot = val('hot'); return true; }
-      M.hot = 0;
+      M.hot = 0; M.hurt = 1.6;
       return false;
     }),
     blast(X, Y, R) { live().forEach(st => use(st, m => m.blast(X, Y, R))); },
