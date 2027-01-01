@@ -1,4 +1,4 @@
-/* Paper Pilot: Playtest mode. Settings panel, difficulty and the five test-only maps.
+/* Paper Pilot: Playtest mode. Settings panel, difficulty, the five test-only maps, and the Clouds world.
    Loaded after the main game script in paper-pilot.html and before the game starts.
    Each entry in `maps` owns one world: init, tick, at (collision), bump, blast, draw, motif. */
 window.PT = (() => {
@@ -31,9 +31,11 @@ window.PT = (() => {
   /* ---------- Settings: [key, label, min, max, step, default, format] ---------- */
   const pct = v => Math.round(v * 100) + '%', int = v => String(v), sec = v => v.toFixed(1) + ' sec';
   const PARAMS = {
+    6: [['rate', 'Density', .3, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
+      ['depth', 'Depth', 0, 1, .05, 1, pct], ['bounce', 'Bounce', .4, 2, .1, 1, pct], ['cost', 'A hit costs', 0, 1, 1, 1, v => v ? '1 heart' : 'Nothing']],
     7: [['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Size', .5, 2, .1, 1, pct], ['n', 'Logos', 1, 5, 1, 1, int], ['boost', 'Acceleration', 0, .1, .005, .015, v => '+' + (v * 100).toFixed(1) + '%'], ['every', 'New logo', 5, 60, 5, 10, v => v + ' sec']],
     8: [['change', 'Change', 1, 5, .1, 2, sec], ['gap', 'Door size', .7, 1.3, .05, 1, pct], ['room', 'Room length', .6, 2, .1, 1, pct],
-      ['rev', 'Revolving', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
+      ['rev', 'Revolving', 0, 1, .05, .25, pct], ['cee', 'C doors', 0, 1, .05, .3, pct], ['zoom', 'Zoom out', 1, 2, .1, 1.5, pct]],
     9: [['len', 'Length', 3, 60, 1, 10, int], ['speed', 'Speed', .4, 2.5, .1, 1, pct], ['size', 'Block size', .6, 1.8, .1, 1, pct],
       ['n', 'Plus signs', 1, 8, 1, 2, int], ['grow', 'Growth', 0, 20, 1, 5, int]],
     10: [['rate', 'Frequency', .1, 3, .1, .5, pct], ['size', 'Size', .6, 1.6, .05, 1, pct], ['speed', 'Speed', .4, 2, .1, 1, pct],
@@ -230,13 +232,21 @@ window.PT = (() => {
   const WALL = () => H * .075, SLIDE = .28;
   const slots = p => { const s = (p.B - p.T) / 3; return [0, 1, 2].map(i => ({ y: p.T + s * (i + .5), h: Math.min(H * .175 * p.g + EX * H * .04, s * .44) })); };
   const wings = p => [0, 1, 2].map(i => { const a = p.a + i * TAU / 3; return [p.x + WALL() / 2, p.cy, p.x + WALL() / 2 + Math.cos(a) * p.R * shrink(), p.cy + Math.sin(a) * p.R * shrink()]; });
+  /* The C. p.a points at the middle of its closed side, `half` is half of its arc. The Space power-up makes the opening larger. */
+  const ARC = TAU * .29, half = () => ARC * (1 - .3 * EX), rim = p => p.R * .93;
+  const inCee = (p, x, y, th) => {
+    const dx = x - p.x - WALL() / 2, dy = y - p.cy, da = Math.atan2(dy, dx) - p.a;
+    return Math.abs(Math.hypot(dx, dy) - rim(p)) < th && Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < half();
+  };
   GENS[8] = p => as(8, () => {
     const len = W * 1.9 * val('room') * bkK(), x = p.x + len, T0 = Y0(), B0 = Y1(), g = val('gap');
     [.5, 1].forEach(k => put(p.x + len * k, T0 + H * rand(0, .012), B0 - H * rand(0, .012), Math.random()));
     const q = { x, T: T0 - H * .02, B: B0 + H * .02, g };
-    if (Math.random() < val('rev')) {
+    /* `rev` has three wings. `cee` is a C: a round room with one opening. It turns about half a turn while the plane flies through. */
+    const k = Math.random() * Math.max(1, val('rev') + val('cee')), cee = k < val('cee');
+    if (cee || k < val('cee') + val('rev')) {
       const R = Math.min(H * .62 * g, (B0 - T0) * .42), dir = Math.random() < .5 ? 1 : -1;
-      Object.assign(q, { rev: 1, R, dir, a: rand(0, TAU), cy: rand(T0 + R + H * .05, B0 - R - H * .05), br: 0 });
+      Object.assign(q, { rev: 1, cee, R, dir, a: rand(0, TAU), cy: rand(T0 + R + H * .05, B0 - R - H * .05), br: 0 });
     } else {
       const shut = Math.floor(Math.random() * 3);
       Object.assign(q, { shut, dir: Math.random() < .5 ? 1 : -1, t: rand(0, 1.5), k: rand(.8, 1.2), o: [0, 1, 2].map(i => i === shut ? 0 : 1), br: [0, 0, 0] });
@@ -251,7 +261,7 @@ window.PT = (() => {
       const per = val('change'), turn = flow() * dt * .7;
       M.p.forEach(p => {
         p.x -= d;
-        if (p.rev) { p.a += p.dir * turn / p.R; return; }
+        if (p.rev) { p.a += p.dir * turn / p.R * (p.cee ? 2.1 : 1); return; }
         if ((p.t += dt * DK) > per * p.k) { p.t = 0; p.shut = (p.shut + p.dir + 3) % 3; if (p.x > P.x && p.x < VW()) music.ping(180, 120, .08, .04); }
         p.o = p.o.map((o, i) => clamp(o + (i === p.shut && !p.br[i] ? -1 : 1) * dt * DK / SLIDE, 0, 1));
       });
@@ -262,7 +272,7 @@ window.PT = (() => {
       return M.p.find(p => {
         if (Math.abs(x - p.x) > H) return false;
         const wall = x > p.x && x < p.x + w;
-        if (p.rev) return wall && Math.abs(y - p.cy) > p.R + H * .02 || !p.br && wings(p).some(q => segDist(x, y, ...q) < th);
+        if (p.rev) return wall && Math.abs(y - p.cy) > p.R + H * .02 || !p.br && (p.cee ? inCee(p, x, y, H * .03) : wings(p).some(q => segDist(x, y, ...q) < th));
         return wall && !slots(p).some((s, i) => Math.abs(y - s.y) < s.h * (p.br[i] ? 1 : p.o[i]));
       });
     },
@@ -297,6 +307,13 @@ window.PT = (() => {
         rects(z.b[3], solid.map(([a, b]) => [p.x, a, w, b - a]));
         rects(z.b[2], solid.map(([a, b]) => [p.x, a, w * .3, b - a]));
         if (!p.rev) return;
+        if (p.cee) {
+          if (p.br) return;
+          cx.lineCap = 'round';
+          [[z.rock, .078], [z.b[0], .058], [z.b[1], .034]].forEach(([k, lw]) => { cx.strokeStyle = k; cx.lineWidth = H * lw; cx.beginPath(); cx.arc(c, p.cy, rim(p), p.a - half(), p.a + half()); cx.stroke(); });
+          cx.lineCap = 'butt';
+          return;
+        }
         if (!p.br) {
           const L = wings(p);
           [[z.rock, H * .045], [z.b[1], H * .026]].forEach(([k, lw]) => { cx.strokeStyle = k; cx.lineWidth = lw; cx.beginPath(); L.forEach(q => { cx.moveTo(q[0], q[1]); cx.lineTo(q[2], q[3]); }); cx.stroke(); });
@@ -546,7 +563,8 @@ window.PT = (() => {
     M.last = [[pick, r], ...M.last].slice(0, 3);
     const qx = mx + pick * s, qy = my + pick * c, t = Math.min((x1 - qx) / c, (qy - y0) / s);
     const v = Math.max(flow(), W * .1) * 1.65 * val('speed') * (.6 + .4 * q0); /* small means far away, so it moves more slowly, but always faster than the cave, or it seems to drift off its tail */
-    M.o.push({ x: qx + c * t, y: qy - s * t, k: DK, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
+    const far = .5 * clamp((1 - q0) / .67, 0, 1), z = ZX[4], ink = [z.b[3], z.b[2], z.b[1], z.b[0], '#8A5A4A', '#5E3A33'].map(k => MX(k, z.air, far)); /* far meteors fade into the sky */
+    M.o.push({ ink, x: qx + c * t, y: qy - s * t, k: DK, vx: -c * v, vy: s * v, a, r, w: rand(0, TAU), wv: rand(-3, 3), pts: [...Array(9).keys()].map(i => { const k = rand(.82, 1.08), b = i / 9 * TAU; return [Math.cos(b) * k, Math.sin(b) * k]; }) });
   }
   const meteors = {
     resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x', 'vx', 'vy'], ['y', 'r'])); M.last = M.last.map(l => l.map(v => v * sy)); return M; },
@@ -566,16 +584,15 @@ window.PT = (() => {
     bump(o) { push(o.y, .1); crash(() => meteors.pop(o)); },
     blast(X, Y, R) { M.o.filter(o => Math.hypot(o.x - X, o.y - Y) < R + o.r).forEach(meteors.pop); },
     draw() {
-      const z = ZX[4];
       [...M.o].sort((a, b) => a.r - b.r).forEach(o => {
-        const { x, y } = o, r = o.r * shrink(), c = Math.cos(o.a), s = Math.sin(o.a);
-        [[z.b[3], 7.5, .95], [z.b[2], 5, .78], [z.b[1], 3, .56]].forEach(([k, l, w]) => {
+        const { x, y, ink } = o, r = o.r * shrink(), c = Math.cos(o.a), s = Math.sin(o.a);
+        [[ink[0], 7.5, .95], [ink[1], 5, .78], [ink[2], 3, .56]].forEach(([k, l, w]) => {
           const L = r * l; cx.fillStyle = k; cx.beginPath(); cx.moveTo(x + s * r * w, y + c * r * w); cx.lineTo(x + c * L, y - s * L); cx.lineTo(x - s * r * w, y - c * r * w); cx.fill();
         });
         cx.save(); cx.translate(x, y); cx.rotate(o.w); cx.scale(r, r);
         const shape = k => { cx.beginPath(); o.pts.forEach(([a, b], i) => cx[i ? 'lineTo' : 'moveTo'](a * k, b * k)); cx.closePath(); cx.fill(); };
-        cx.fillStyle = z.b[0]; shape(1.14); cx.fillStyle = '#8A5A4A'; shape(.94);
-        cx.fillStyle = '#5E3A33'; cx.beginPath(); [[-.3, -.25, .26], [.35, .1, .2], [-.1, .45, .15]].forEach(([a, b, q]) => { cx.moveTo(a + q, b); cx.arc(a, b, q, 0, TAU); }); cx.fill();
+        cx.fillStyle = ink[3]; shape(1.14); cx.fillStyle = ink[4]; shape(.94);
+        cx.fillStyle = ink[5]; cx.beginPath(); [[-.3, -.25, .26], [.35, .1, .2], [-.1, .45, .15]].forEach(([a, b, q]) => { cx.moveTo(a + q, b); cx.arc(a, b, q, 0, TAU); }); cx.fill();
         cx.restore();
       });
     },
@@ -585,10 +602,125 @@ window.PT = (() => {
     }
   };
 
+  /* ---------- Clouds ---------- */
+  /* Open sky. A cloud is a row of circles on a flat base line, in units of its size `s`. `q` is its depth: 0 is far (small, slow, faded), 1 is near.
+     A hit removes the circles around the contact point and pushes the plane away. Leaving the screen costs all hearts (main game). */
+  const SP = new Map();
+  let cid = 0;
+  const makePuffs = q => {
+    const n = 4 + Math.round(q * 1.4 + Math.random()), lean = rand(-.35, .35), l = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1) * 2 - 1, r = .3 + .24 * Math.cos((t - lean) * 1.35) * rand(.85, 1.1), end = !i || i === n - 1;
+      l.push({ x: t * (.72 + n * .07), y: -r * (end ? 1 : rand(.75, 1.05)), r, b: 1 });
+    }
+    for (let i = 1; i < n - 1; i++) if (Math.random() < .75) { const a = l[i], r = a.r * rand(.68, .88); l.push({ x: a.x + rand(-.12, .12), y: a.y - a.r * rand(.55, .75), r, b: 0 }); }
+    return l;
+  };
+  function cloud(x) {
+    const dp = val('depth'), q = clamp(1 - Math.random() ** .8 * dp, 0, 1), s = H * (.085 + .15 * q ** 1.25) * val('size'), y0 = -OY() + s * .4, y1 = H + OY() + s * .3;
+    let y = 0, best = -1e9;
+    for (let i = 0; i < 7; i++) {
+      const Y = rand(y0, y1), room = Math.min(9e9, ...M.o.map(o => Math.hypot((o.x - x) * .7, o.y - Y) - (o.s + s) * 1.1));
+      if (room > best) { best = room; y = Y; }
+      if (room > P.L * .7) break;
+    }
+    M.o.push({ id: ++cid, x, y, q, s, v: .42 + .78 * q, k: 9, p: makePuffs(q) });
+  }
+  const sizeOf = o => o.s * shrink(), GAP = () => W * .31 / val('rate');
+  const lit = z => [MX('#FFFFFF', z.b[1], .25), MX(z.b[1], z.b[2], .55)];
+  function sprite(o) {                                     // a cloud is painted once, and again only after it lost a circle
+    const px = Math.max(8, Math.ceil(o.s * cv.width / (W * KV()) / 8) * 8), key = o.p.length + '|' + px + '|' + H;
+    let e = SP.get(o.id);
+    if (e && e.key === key) return e;
+    if (SP.size > 60) SP.clear();
+    const c = document.createElement('canvas'), g = c.getContext('2d'), X = 1.75, T = 1.7;
+    c.width = Math.ceil(X * 2 * px); c.height = Math.ceil((T + .02) * px);
+    g.scale(px, px); g.translate(X, T);
+    g.beginPath(); g.rect(-X, -T, X * 2, T); g.clip();
+    const [soft, shade] = lit(ZN[6]), base = o.p.filter(a => a.b).sort((a, b) => a.x - b.x);
+    g.fillStyle = soft; g.beginPath();
+    base.forEach((a, i) => { const b = base[i + 1]; if (b && b.x - a.x < a.r + b.r) { const h = Math.min(-a.y, -b.y); g.rect(a.x, -h, b.x - a.x, h); } });
+    g.fill();
+    [...o.p].sort((a, b) => a.b - b.b || a.r - b.r).forEach(a => {
+      const f = g.createRadialGradient(a.x - a.r * .28, a.y - a.r * .38, a.r * .15, a.x - a.r * .08, a.y - a.r * .1, a.r * 1.12);
+      f.addColorStop(0, '#FFFFFF'); f.addColorStop(.5, '#FFFFFF'); f.addColorStop(.82, soft); f.addColorStop(1, MX(soft, shade, .35));
+      g.fillStyle = f; g.beginPath(); g.arc(a.x, a.y, a.r, 0, TAU); g.fill();
+    });
+    g.globalCompositeOperation = 'source-atop';
+    const f = g.createLinearGradient(0, -.55, 0, 0); f.addColorStop(0, shade + '00'); f.addColorStop(1, shade + 'B0');
+    g.fillStyle = f; g.fillRect(-X, -.55, X * 2, .55);
+    e = { key, c, X, T, w: c.width / px, h: c.height / px }; SP.set(o.id, e);
+    return e;
+  }
+  const clouds = {
+    resize(sx, sy) { M.o.forEach(o => scale(o, sx, sy, ['x'], ['y', 's'])); M.f = []; return M; },
+    init: () => ({ cd: 0, o: [], f: [], t: 0, first: 1 }),
+    fillSky() { for (let x = VW() * .55; x < VW() * 1.15; x += GAP() * rand(.7, 1.3)) cloud(x); },
+    tick(dt) {
+      if (M.first) { M.first = 0; if (!Z.n) clouds.fillSky(); }
+      const d = flow() * dt * val('speed') * (warp ? 5 : 1);
+      if ((M.t -= d) <= 0) { const s = H * .24 * val('size'); cloud(VW() + s * 1.8); M.t = GAP() * rand(.55, 1.45); }
+      M.o.forEach(o => { o.x -= d * o.v; o.k += dt; });
+      M.o = M.o.filter(o => o.p.length && o.x > -o.s * 1.9);
+      M.f.forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; });
+      M.f = M.f.filter(f => f.t < f.T);
+    },
+    at(x, y) {
+      for (const o of M.o) {
+        const s = sizeOf(o), X = (x - o.x) / s, Y = (y - o.y) / s;
+        if (Y > 0 || Y < -1.7 || Math.abs(X) > 1.75) continue;
+        const a = o.p.find(a => Math.hypot(X - a.x, Y - a.y) < a.r * .94);
+        if (a) return { o, a, X, Y };
+      }
+    },
+    puff(o, gone) {
+      const s = sizeOf(o);
+      gone.forEach(a => { for (let i = 0; i < 4; i++) { const k = rand(0, TAU), v = H * rand(.1, .32); M.f.push({ x: o.x + (a.x + Math.cos(k) * a.r * .4) * s, y: o.y + (a.y + Math.sin(k) * a.r * .4) * s, r: a.r * s * rand(.35, .6), vx: Math.cos(k) * v - flow() * o.v * .6, vy: Math.sin(k) * v, t: 0, T: rand(.35, .6), al: .5 + .5 * o.q }); } });
+      o.p = o.p.filter(a => !gone.includes(a));
+      const row = o.p.filter(a => a.b);                    // no circle stays in the air without one under it
+      const loose = o.p.filter(a => !a.b && !row.some(b => Math.hypot(a.x - b.x, a.y - b.y) < (a.r + b.r) * .85));
+      if (loose.length || o.p.length === 1) clouds.puff(o, o.p.length === 1 ? o.p : loose);
+      o.k = 0;
+    },
+    bump({ o, a, X, Y }) {
+      const s = sizeOf(o), under = P.y > o.y - s * .1, nx = P.x - o.x - a.x * s, ny = under ? 1 : P.y - o.y - a.y * s, n = Math.hypot(nx, ny) || 1, d = ny < 0 ? -1 : 1, soft = shieldT > 0;
+      const v = clamp(Math.abs(P.vy) * 1.2, H * 1.2, H * 2) * val('bounce') * (soft ? .5 : 1);
+      P.vy = d * v * Math.max(.55, under ? 1 : Math.abs(ny / n)); P.vx = (under ? -.2 : nx / n) * v * .7;
+      P.bt = d * (soft ? 6 : 16); fling = soft ? 0 : .5; M.cd = .28; o.k = 0;
+      music.puff();
+      crash(() => clouds.puff(o, o.p.filter(b => b === a || Math.hypot(b.x - X, b.y - Y) < b.r * .8 + .12)));
+    },
+    blast(x, y, R) { M.o.forEach(o => { const s = sizeOf(o), g = o.p.filter(a => Math.hypot(o.x + a.x * s - x, o.y + a.y * s - y) < R + a.r * s * .5); if (g.length) clouds.puff(o, g); }); },
+    draw() {
+      const k0 = shrink();
+      [...M.o].sort((a, b) => a.q - b.q).forEach(o => {
+        if (o.x - o.s * 1.9 > VW()) return;
+        const e = sprite(o), w = o.k < .6 && !calm ? .05 * Math.sin(o.k * 22) * (1 - o.k / .6) : 0, s = o.s * k0;
+        cx.globalAlpha = .58 + .42 * Math.min(1, o.q * 1.5);
+        cx.drawImage(e.c, o.x - e.X * s * (1 + w), o.y - e.T * s * (1 - w), e.w * s * (1 + w), e.h * s * (1 - w));
+      });
+      cx.fillStyle = '#FFFFFF';
+      M.f.forEach(f => { const u = f.t / f.T; cx.globalAlpha = (1 - u) * .85 * f.al; cx.beginPath(); cx.arc(f.x, f.y, f.r * (.7 + .6 * u), 0, TAU); cx.fill(); });
+      if (!sky()) { cx.globalAlpha = 1; return; }
+      const near = H * .24, T = -OY(), B = H + OY();        // the edge that the plane comes close to turns red
+      [[P.y - T, T, 1], [B - P.y, B, -1]].forEach(([m, y, d]) => {
+        const a = clamp(1 - m / near, 0, 1);
+        if (!a) return;
+        const g = cx.createLinearGradient(0, y, 0, y + d * H * .16); g.addColorStop(0, '#FF4B5C'); g.addColorStop(1, '#FF4B5C00');
+        cx.globalAlpha = a * .75; cx.fillStyle = g; cx.fillRect(0, d > 0 ? y : y - H * .16, VW(), H * .16);
+      });
+      cx.globalAlpha = 1;
+    },
+    motif(each, h, T, B, V, z) {
+      const g = cx.createLinearGradient(0, T, 0, B); g.addColorStop(0, MX(z.air, z.b[3], .45)); g.addColorStop(.55, z.air); g.addColorStop(1, MX(z.air, z.b[1], .5));
+      cx.fillStyle = g; cx.fillRect(-W, T - H * .5, V + W * 2, B - T + H);
+    }
+  };
+
   /* ---------- Hooks used by the main game ---------- */
-  const maps = { 7: dvd, 8: doors, 9: snake, 10: notes, 11: meteors };
+  const maps = { 6: clouds, 7: dvd, 8: doors, 9: snake, 10: notes, 11: meteors };
   let hitO = null, hitS = null;
-  /* In Record, two maps can be on screen during a change: M is the current one, MN is the next one (Doors only, its walls come with the cave).
+  /* In Record, two maps can be on screen during a change: M is the current one, MN is the next one (Doors, its walls come with the cave, and Clouds).
      The other maps start when the change is over. use() runs one map with its own state, settings and cave height. */
   const use = (st, fn) => {
     const m = M, z = ZG;
@@ -599,11 +731,11 @@ window.PT = (() => {
     return r;
   };
   const live = () => [M, MN].filter(Boolean);
-  const leaving = st => Z.n && st.i !== gz;
+  const leaving = st => Z.n && st.i !== gz, coming = st => Z.n && st === MN && st.i === 6;
   const edge = y => Z.x + H * KV() * .2 * (1 - 2 * (y + OY()) / (H + 2 * OY()));
   const find = (x, y) => {
     for (const st of live()) {
-      if (leaving(st) && x > edge(y)) continue;
+      if (leaving(st) && x > edge(y) || coming(st) && x < edge(y)) continue;
       const o = use(st, m => m.at(x, y));
       if (o) { hitO = o; hitS = st; return true; }
     }
@@ -622,24 +754,27 @@ window.PT = (() => {
       const up = zoom(gz) > ZG;
       ZG = zoom(gz); if (up) paintVig();
       if (gz === 7) tint(INKS[0]);
-      MN = gz === 8 ? make(8) : null;
+      MN = gz === 8 || gz === 6 ? make(gz) : null;
     },
     clear(a, b) { live().forEach(st => { if (st.p) st.p = st.p.filter(p => p.x < a || p.x > b); }); },
     resize(sx, sy) { live().forEach(st => use(st, m => { M = m.resize(sx, sy); })); },
     tick(dt, d) {
       if (!Z.n) {
-        if (MN || M && M.i !== gz) { M = MN; MN = null; }
-        if (!M && gz > 6) M = make(gz);
+        const i = gz < 0 && Z.c.i === 6 ? 6 : gz;           // the menu shows the clouds too
+        if (MN || M && M.i !== i) { M = MN; MN = null; }
+        if (!M && i > 5) M = make(i);
       }
       live().forEach(st => use(st, m => { M.cd -= dt; m.tick(dt, d); }));
     },
     hit() { hitO = null; const b = body(); return live().some(st => st.cd > 0) ? false : b.some(([x, y]) => find(x, y)); },
     bump() { use(hitS, m => m.bump(hitO)); },
+    soft: () => hitS.i === 6 && !as(6, () => val('cost')),
     blast(X, Y, R) { live().forEach(st => use(st, m => m.blast(X, Y, R))); },
-    draw() {
+    draw(under) {                                         // clouds are under the drops, all other objects are over them
       live().forEach(st => {
+        if (under !== (st.i === 6)) return;
         cx.save();
-        if (leaving(st)) { const a = -OY() - 9, b = H + OY() + 9; cx.beginPath(); cx.moveTo(-W, a); cx.lineTo(edge(a), a); cx.lineTo(edge(b), b); cx.lineTo(-W, b); cx.clip(); }
+        if (leaving(st) || coming(st)) { const a = -OY() - 9, b = H + OY() + 9, x = coming(st) ? VW() + W : -W; cx.beginPath(); cx.moveTo(x, a); cx.lineTo(edge(a), a); cx.lineTo(edge(b), b); cx.lineTo(x, b); cx.clip(); }
         use(st, m => m.draw()); cx.restore();
       });
     },
