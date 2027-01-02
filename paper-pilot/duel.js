@@ -43,9 +43,8 @@ window.DU = (() => {
     ['swap', 'Swap', 'You and the other plane trade all held drops.'],
     ['extra', 'Extra', 'One more slot, up to 3.'], ['heart', 'Heart', '+1 life.']];
   const TIMED = ['shield', 'slow', 'magnet', 'space', 'agility', 'bounce', 'freeze'];
-  const ZONES = [0, 2, 6, 4, 5];                          // colors only. Carbon copy is out: the other plane is charcoal too
 
-  let level = lsGet('pp-duel-level', 'normal'), live = false, human = false, foe = null, z = ZN[0], t = 0, st = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, hudSig = '', won = false;
+  let level = lsGet('pp-duel-level', 'normal'), live = false, human = false, foe = null, z = ZN[3], t = 0, st = 0, size = 1, mid = 0, dropT = 0, fullCd = 0, hudSig = '', won = false;
   if (!LEVELS[level]) level = 'normal';
   const on = () => game === 'duel' && live && state !== 'ready';
   const len = () => P.L0 * SIZE;
@@ -206,7 +205,7 @@ window.DU = (() => {
   function boom(x, y, by) {
     const R = len() * .85;
     waves.push({ x, y, t: 0, R }); shk = .2;
-    burst(x, y, z.b[1], 10, W * .25);
+    burst(x, y, TEAM[by ? 'red' : 'blue'][2], 10, W * .25);
     const p = by ? P : foe;
     if (Math.hypot(p.x - x, p.y - y) < R) hurt(by);
   }
@@ -401,7 +400,6 @@ window.DU = (() => {
   /* ---------- Match ---------- */
   function start() {
     live = true; human = pvp(); inv = P.hurt = 0; won = false; t = st = 0; size = 1; mid = 0; dropT = .8; fullCd = 0; hudSig = '';
-    z = ZN[ZONES[Math.floor(Math.random() * ZONES.length)]];
     goZone(z); banner = null; state = 'play'; orbs = []; bolts = [];
     P.L = len();
     foe = { x: 0, y: H / 2, vx: 0, vy: 0, tx: 0, ty: 0, a: 0, lift: .5, G: { x: 0, y: 0 }, lives: 3, owned: [], cap: 3, shield: 0, slow: 0, magnet: 0, space: 0, agility: 0, AG: 1, TM: {}, cd: LEVELS[level].cd[0], useCd: LEVELS[level].use[0], bounce: 0, freeze: 0, aimT: 0, ax: 0, ay: 0, had: 3, rest: .6, plan: 0, dodge: 0, goal: null };
@@ -486,7 +484,7 @@ window.DU = (() => {
     cx.save(); cx.translate(foe.x * 2, 0); cx.scale(-1, 1);
     Object.assign(P, { x: foe.x, y: foe.y, a: foe.a, lift: foe.lift, vy: foe.vy });
     shieldT = foe.shield; slowT = foe.slow; magnetT = foe.magnet; agilityT = foe.agility; TM.slow = foe.TM.slow;
-    auraBack(); plane(z.rock, cx, 0, H * .012); plane(0, cx, 0, 0, 'copy'); redPulse(foe); auraFront();
+    auraBack(); plane('#07060F', cx, 0, H * .012); plane(0, cx, 0, 0, 'red'); redPulse(foe); auraFront();
     [shieldT, slowT, magnetT, agilityT, TM.slow, P.vy] = T; Object.assign(P, o); cx.restore();
   }
   function ice(p) {                                       // the block of ice around a frozen plane
@@ -505,10 +503,10 @@ window.DU = (() => {
   }
   function draw() {
     const f = field(), T = -OY() - 20, B = H + OY() + 20, m = line(), px = Math.max(2, H * .004), all = () => cx.rect(-W, T - 40, VW() + 2 * W, B - T + 80);
-    PZ = z;
+    const c = PZ = duo(z); teamK = 1;                     // Carbon copy: blue on your side, red on the other side
     cx.clearRect(0, 0, W, H); cx.save(); cx.scale(1 / KV(), 1 / KV()); cx.translate(0, OY());
     if (shk > 0 && !calm) { const a = P.L * .1 * shk / .3; cx.translate(rand(-a, a), rand(-a, a)); }
-    cx.fillStyle = z.air; cx.fillRect(-W, T - 40, VW() + 2 * W, B - T + 80); motif(z);
+    cx.fillStyle = c.air; cx.fillRect(-W, T - 40, VW() + 2 * W, B - T + 80); motif(c);
     if (state === 'play') {
       cx.save(); cx.strokeStyle = '#FFFFFF'; cx.lineWidth = px; cx.setLineDash([H * .025, H * .02]); cx.globalAlpha = .55;
       cx.beginPath(); cx.moveTo(m, f.y0); cx.lineTo(m, f.y1); cx.stroke();
@@ -516,7 +514,7 @@ window.DU = (() => {
       if (nx < sizeAt(steps(st))) { cx.strokeStyle = '#FFD400'; cx.globalAlpha = .9; cx.beginPath(); frame(field(nx), 0); cx.stroke(); }
       cx.restore();
     }
-    [...z.b, z.rock].forEach((c, i) => { cx.fillStyle = c; cx.beginPath(); all(); frame(f, i * H * .017); cx.fill('evenodd'); });
+    [...c.b, c.rock].forEach((q, i) => { cx.fillStyle = q; cx.beginPath(); all(); frame(f, i * H * .017); cx.fill('evenodd'); });
     props(); guide(); foeGuide();
     const lost = state === 'over';
     const s = spaceT; spaceT = 0;                         // the Space effect is the moved center line
@@ -575,10 +573,10 @@ window.DU = (() => {
   };
   const box = choice('duel', 'Opponent', 'grid-cols-[auto_auto]', [['cpu', 'VS computer'], ['pvp', 'Local PvP']], mode);
   const lvBox = choice('duel-level', 'Difficulty', 'grid-cols-3', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], level);
-  const padBox = document.createElement('div'), duo = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
+  const padBox = document.createElement('div'), duoBox = document.createElement('div'), row = (a, b) => `<dt class="font-display text-xs uppercase tracking-wider">${a}</dt><dd class="text-sky">${b}</dd>`;
   padBox.className = 'grid grid-cols-2 gap-1 [.touch_&]:col-span-2 [.touch_&]:gap-2'; padBox.setAttribute('aria-live', 'polite');
-  duo.className = 'grid gap-2 min-[480px]:grid-cols-2 [.touch_&]:contents'; // one row: the opponent, then the difficulty or the controllers
-  duo.append(box, lvBox, padBox); skinsEl.before(duo);
+  duoBox.className = 'grid gap-2 min-[480px]:grid-cols-2 [.touch_&]:contents'; // one row: the opponent, then the difficulty or the controllers
+  duoBox.append(box, lvBox, padBox); skinsEl.before(duoBox);
   lvBox.addEventListener('change', e => { level = e.target.value; lsSet('pp-duel-level', level); if (state === 'ready') paint(); });
   box.addEventListener('change', e => { mode = e.target.value; lsSet('pp-duel', mode); intro(); });
   function paintPads(G) {                                 // a box lights up while its player holds a button
@@ -627,7 +625,7 @@ window.DU = (() => {
     tuneFor(duel);
     const two = pvp(), show = duel && live && state !== 'ready';
     left.hidden = duel; hud.hidden = !show;
-    duo.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready() || noMaps();
+    duoBox.hidden = !duel; lvBox.hidden = two; padBox.hidden = !two; ui.btn.disabled = two && !ready() || noMaps();
     slots.forEach(e => e.hidden = !(show && human)); itemsEl.hidden = timersEl.hidden = vig.hidden = show && human; // the shading follows Player 1 only
     if (touch) document.querySelector('input[name=msteer]').closest('fieldset').hidden = two;
     paintControls(two); slotSig = padSig = '';
