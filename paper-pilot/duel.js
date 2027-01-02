@@ -90,8 +90,10 @@ window.DU = (() => {
   };
 
   /* ---------- Drops ---------- */
-  const pick = () => {
-    const w = Object.entries(ODDS).map(([k, v]) => [k, last() && k in LATE ? LATE[k] : k === 'blast' ? v * tn.blast : v]);
+  const keysLeft = right => 6 - (right ? foe.cap : open.length);
+  const pick = right => {                                 // no key drop if that side has enough of them
+    const full = orbs.filter(o => o.k === 'extra' && mine(o, right)).length >= keysLeft(right);
+    const w = Object.entries(ODDS).map(([k, v]) => [k, k === 'extra' && full ? 0 : last() && k in LATE ? LATE[k] : k === 'blast' ? v * tn.blast : v]);
     let r = Math.random() * w.reduce((s, q) => s + q[1], 0);
     return (w.find(q => (r -= q[1]) < 0) || w[0])[0];
   };
@@ -104,11 +106,12 @@ window.DU = (() => {
     const f = field(), m = line(), a = right ? m : f.x0, b = right ? f.x1 : m, x = Math.min(len() * INSET, (b - a) * .3), y = Math.min(len() * INSET, (f.y1 - f.y0) * .22);
     return { minX: a + x, maxX: b - x, minY: f.y0 + y, maxY: f.y1 - y };
   };
-  function drop(right, k = pick()) {
+  const timed = k => TIME[k] ? { n: TIME[k][0] + Math.floor(Math.random() * (TIME[k][1] - TIME[k][0] + 1)) } : {};
+  function drop(right, k = pick(right)) {
     const B = zone(right), p = right ? foe : P;
     let x, y, n = 0;
     do { x = rand(B.minX, B.maxX); y = rand(B.minY, B.maxY); } while (n++ < 20 && (covered(x, y) || Math.hypot(x - p.x, y - p.y) < len() * 1.3 || orbs.some(o => Math.hypot(x - o.x, y - o.y) < len() * .7)));
-    orbs.push({ x, y, k, age: 0, ...(TIME[k] ? { n: TIME[k][0] + Math.floor(Math.random() * (TIME[k][1] - TIME[k][0] + 1)) } : {}) });
+    orbs.push({ x, y, k, age: 0, ...timed(k) });
     pops.push({ x, y, t: 0, c: k === 'health' ? '#FF7A7A' : COL[k], r: P.L0 * .21, a: 0 });
   }
   function perish(dt) {                                   // drops do not move with the walls: a wall that reaches one destroys it. The others fade out
@@ -123,6 +126,7 @@ window.DU = (() => {
   function collect(dt) {
     const r = P.L0 * .22;
     if (fullCd > 0) fullCd -= dt;
+    [false, true].forEach(right => trimKeys(keysLeft(right), o => mine(o, right), () => { const k = pick(right); return { k, ...timed(k) }; }));
     orbs = orbs.filter(o => {
       const me = near(P, 1, o.x, o.y, r), it = !me && near(foe, -1, o.x, o.y, r);
       if (!me && !it) return true;
@@ -638,7 +642,7 @@ window.DU = (() => {
     goalEl.textContent = two ? 'Pair both controllers by Bluetooth. Stay on your half, collect drops and hit the other plane with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.' : 'Win fast to score high. Stay on your half, collect drops and hit the computer with Blast. It flies where your arrow points. The walls close in. Lose three hearts and you are out.';
   }
   return {
-    on, levels: LEVELS, start, update, draw, paint, fire, poll, kind: () => kind, mark, round, corner, slotName, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; P.bounce = P.freeze = 0; },
+    on, mine: o => mine(o, false), levels: LEVELS, start, update, draw, paint, fire, poll, kind: () => kind, mark, round, corner, slotName, pvp, ready, paused, zone: () => z, foe: () => foe, t: () => t, stop() { live = false; P.bounce = P.freeze = 0; },
     resize(sx, sy) {
       if (!foe) return;
       foe.x *= sx; foe.y *= sy; foe.tx *= sx; foe.ty *= sy;
